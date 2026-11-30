@@ -281,7 +281,29 @@ function LiveHomePage() {
       </div>
     </section>
     <div className="mx-auto max-w-[1690px] px-4 sm:px-7 lg:px-[4.2%]">
-      <section className="py-7" aria-labelledby="live-categories-title"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="live-categories-title" className="border-l-4 border-[#0758d5] pl-3 text-xl font-extrabold text-[#122448]">Métiers disponibles</h2><span className="text-xs font-semibold text-[#71808b]">{categories.length} catégories</span></div><div className="flex flex-wrap gap-2">{categories.map(category=><button key={category.id} onClick={()=>{setTerm(category.name);setSubmittedTerm(category.name)}} className="rounded-full border border-[#d7e2ec] bg-white px-3.5 py-2 text-xs font-bold text-[#34516d] transition hover:border-[#0d5ebd] hover:text-[#0d5ebd]">{category.name}</button>)}</div></section>
+      <section className="py-7" aria-labelledby="live-categories-title">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 id="live-categories-title" className="border-l-4 border-[#0758d5] pl-3 text-xl font-extrabold text-[#122448]">Métiers disponibles</h2>
+          <span className="text-xs font-semibold text-[#71808b]">{categories.length} catégories</span>
+        </div>
+        <label className="relative block max-w-md">
+          <span className="sr-only">Choisir un métier</span>
+          <select
+            value={categories.some(category => category.name === term) ? term : ''}
+            onChange={event => {
+              const categoryName = event.target.value;
+              setTerm(categoryName);
+              setSubmittedTerm(categoryName);
+            }}
+            className="w-full appearance-none rounded-xl border border-[#d7e2ec] bg-white px-4 py-3 pr-11 text-sm font-bold text-[#34516d] outline-none transition hover:border-[#0d5ebd] focus:border-[#0d5ebd] focus:ring-2 focus:ring-[#0d5ebd]/15"
+            aria-label="Choisir un métier"
+          >
+            <option value="">Tous les métiers</option>
+            {categories.map(category => <option key={category.id} value={category.name}>{category.name}</option>)}
+          </select>
+          <ChevronDown size={17} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#71808b]"/>
+        </label>
+      </section>
       <section id="results" className="pb-10"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-2xl font-extrabold text-[#183451]">Professionnels vérifiés</h2><p className="mt-1 text-xs text-[#778591]">Les fiches vérifiées apparaissent ici. La carte montre uniquement les professionnels qui ont choisi de partager leur position exacte.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-bold text-[#174572]">{results.length} résultat{results.length===1?'':'s'}</span><button type="button" onClick={()=>setMapOpen(open=>!open)} className="inline-flex items-center gap-2 rounded-full bg-[#183451] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#244d73]"><MapPin size={15}/>{mapOpen?'Masquer la carte':'Voir sur la carte'}</button></div></div>
         {mapOpen&&<div className="mb-5 overflow-hidden rounded-2xl border border-[#dce5eb] bg-white p-3 shadow-sm sm:p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-[#183451]">Carte des professionnels près de vous</h3><p className="mt-1 text-xs text-[#71808b]">Cliquez sur un repère pour ouvrir le profil. Les repères exacts sont affichés avec l’accord du professionnel.</p></div><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-[11px] font-bold text-[#174572]">{visibleMapProfessionals.length} position{visibleMapProfessionals.length===1?'':'s'} partagée{visibleMapProfessionals.length===1?'':'s'}</span></div><Suspense fallback={<div className="flex h-[420px] items-center justify-center rounded-2xl bg-[#f1f5f7] text-sm text-[#647384]">Chargement de la carte…</div>}><ProfessionalMap professionals={visibleMapProfessionals} clientLocation={clientLocation}/></Suspense><div className="mt-3 flex flex-wrap gap-4 text-[11px] text-[#647384]"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#0d5ebd]"/>Professionnel</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#16a05b]"/>Votre position</span><span>Carte &copy; OpenStreetMap</span></div>{visibleMapProfessionals.length===0&&<p className="mt-3 rounded-lg bg-[#f4f7f9] p-3 text-xs leading-5 text-[#657785]">Aucun professionnel de ces résultats n’a encore publié sa position exacte. Les quartiers restent visibles sur les fiches.</p>}{mapError&&<p role="status" className="mt-3 rounded-lg bg-[#fff9ee] p-3 text-xs leading-5 text-[#735b35]">{mapError}</p>}</div>}
         {actionMessage&&<p role="status" className="mb-4 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{actionMessage}</p>}
