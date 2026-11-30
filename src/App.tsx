@@ -6,7 +6,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDown, Clock3, Compass, Hammer, Heart, House, Info, Laptop, Link2, LogOut, MapPin, Menu, Navigation, Phone, Plus, Search, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDown, Clock3, Compass, Grid2X2, Hammer, Heart, House, Headphones, Info, Laptop, Link2, LogOut, Mail, MapPin, Menu, Navigation, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
 import { neighborhoods } from './lib/neighborhoods';
 import { supabase } from './lib/supabase';
 import { SiteChatbot } from './components/site-chatbot';
@@ -1216,10 +1216,103 @@ function HowPage() {
 }
 
 function ContactPage() {
-  return <div className="page-enter mx-auto max-w-[1050px] px-4 py-10 sm:px-7 sm:py-14"><PageTitle eyebrow="Échangeons" title="Nous sommes à l’écoute." text="Une question sur la plateforme ou besoin d’aide ? Contactez l’équipe KaziGoma."/>
-    <div className="grid gap-5 md:grid-cols-2">
-      <section className="rounded-2xl bg-[#183451] p-6 text-white shadow-[0_12px_30px_rgba(16,56,94,.12)] sm:p-8"><div className="text-[10px] font-bold uppercase tracking-[.16em] text-[#f0bf62]">Nous écrire</div><h2 className="mt-2 font-serif text-2xl font-extrabold">Par e-mail</h2><p className="mt-2 text-sm leading-6 text-[#cbd8e1]">Votre application de messagerie s’ouvrira pour envoyer directement votre demande.</p><a href="mailto:bonjour@kazigoma.cd" className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-white px-4 py-2.5 text-sm font-extrabold text-[#183451]">bonjour@kazigoma.cd</a></section>
-      <section className="rounded-2xl border border-[#e0e6e8] bg-white p-6 shadow-sm sm:p-8"><div className="text-[10px] font-bold uppercase tracking-[.16em] text-[#a57934]">Accès rapides</div><h2 className="mt-2 font-serif text-2xl font-extrabold text-[#183451]">Que souhaitez-vous faire ?</h2><div className="mt-5 grid gap-3"><Link href="/inscription?next=%2Fespace%2Fpro" className="rounded-xl border border-[#dfe5e8] p-4 transition hover:border-[#0d5ebd] hover:bg-[#f7fbff]"><span className="block text-sm font-extrabold text-[#183451]">Inscrire mon activité</span><span className="mt-1 block text-xs leading-5 text-[#71808b]">Créez votre compte professionnel et configurez votre fiche.</span></Link><Link href="/" className="rounded-xl border border-[#dfe5e8] p-4 transition hover:border-[#0d5ebd] hover:bg-[#f7fbff]"><span className="block text-sm font-extrabold text-[#183451]">Trouver un professionnel</span><span className="mt-1 block text-xs leading-5 text-[#71808b]">Parcourez les profils vérifiés sans créer de compte.</span></Link></div></section>
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [subject, setSubject] = useState('');
+  const [message, setMessage] = useState('');
+
+  const submitContact = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const body = `Nom : ${name}\nAdresse e-mail : ${email}\n\n${message}`;
+    window.location.href = `mailto:contact@kazigoma.cd?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  };
+
+  return <div className="page-enter bg-[#f7f9fc]">
+    <section className="relative isolate h-[210px] overflow-hidden bg-[#eef5fc] sm:h-[225px]">
+      <div className="absolute inset-0 bg-cover bg-[position:65%_52%] opacity-90" style={{ backgroundImage: "url('/interface de mon site.png')" }}/>
+      <div className="absolute inset-0 bg-gradient-to-r from-white via-white/95 to-white/25"/>
+      <div className="relative mx-auto flex h-full max-w-[1280px] items-start px-5 pt-8 sm:px-8 sm:pt-11">
+        <div>
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[#dbe9ff] px-3.5 py-2 text-[12px] font-extrabold text-[#0d5ebd]">
+            <Send size={13} fill="currentColor"/>Contactez-nous
+          </div>
+          <h1 className="font-serif text-[38px] font-extrabold leading-none tracking-[-1.5px] text-[#183451] sm:text-[48px]">Nous sommes <span className="text-[#0d5ebd]">à l’écoute.</span></h1>
+          <p className="mt-4 max-w-[500px] text-[15px] font-semibold leading-6 text-[#647384]">Une question, une suggestion ou besoin d’assistance ?<br/>Notre équipe est là pour vous aider.</p>
+          <div className="mt-5 h-1 w-[68px] rounded-full bg-[#f0a126]"/>
+        </div>
+      </div>
+    </section>
+
+    <div className="mx-auto max-w-[1280px] px-5 py-8 sm:px-8 sm:py-9">
+      <div className="grid gap-7 lg:grid-cols-[38%_1fr]">
+        <section>
+          <div className="mb-7 flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0d5ebd] text-white"><Headphones size={23}/></div>
+            <div><h2 className="text-[20px] font-extrabold text-[#183451]">Nos coordonnées</h2><p className="mt-1 text-[13px] font-semibold text-[#697b8d]">Vous pouvez nous joindre par différents moyens.</p></div>
+          </div>
+          <div className="ml-1 space-y-5">
+            <a href="tel:+243971234567" className="group flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0d5ebd] text-white shadow-[0_7px_18px_rgba(13,94,189,.18)]"><Phone size={21} fill="currentColor"/></div>
+              <div><div className="text-[14px] font-extrabold text-[#183451]">Téléphone</div><div className="text-[14px] font-bold text-[#24518a]">+243 97 123 4567</div><div className="mt-0.5 text-[12px] font-semibold text-[#7a8995]">Lun – Sam : 8h00 – 18h00</div></div>
+            </a>
+            <a href="mailto:contact@kazigoma.cd" className="group flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#27b7a3] text-white shadow-[0_7px_18px_rgba(39,183,163,.16)]"><Mail size={21}/></div>
+              <div><div className="text-[14px] font-extrabold text-[#183451]">Email</div><div className="text-[14px] font-bold text-[#24518a]">contact@kazigoma.cd</div><div className="mt-0.5 text-[12px] font-semibold text-[#7a8995]">Réponse sous 24h</div></div>
+            </a>
+            <a href="https://www.google.com/maps/search/?api=1&query=Goma%2C+Nord-Kivu%2C+RDC" target="_blank" rel="noreferrer" className="group flex items-center gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#ff7619] text-white shadow-[0_7px_18px_rgba(255,118,25,.16)]"><MapPin size={21} fill="currentColor"/></div>
+              <div><div className="text-[14px] font-extrabold text-[#183451]">Adresse</div><div className="text-[14px] font-bold text-[#24518a]">Goma, Nord-Kivu, RDC</div><div className="mt-0.5 text-[12px] font-semibold text-[#7a8995]">Quartier Centre-Ville</div></div>
+            </a>
+          </div>
+          <div className="mt-7 ml-1 flex items-center gap-4">
+            <span className="text-[13px] font-extrabold text-[#183451]">Suivez-nous</span>
+            <div className="flex gap-2.5">
+              <a href="#" aria-label="Facebook" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#186bd6] text-[17px] font-extrabold text-white">f</a>
+              <a href="#" aria-label="YouTube" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ed1746] text-white"><span className="text-[14px] font-black">▶</span></a>
+              <a href="#" aria-label="WhatsApp" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#20bd74] text-white"><Phone size={16} fill="currentColor"/></a>
+              <a href="#" aria-label="LinkedIn" className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1474be] text-[14px] font-extrabold text-white">in</a>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div className="mb-5 flex items-start gap-4">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#10345c] text-white"><Mail size={22}/></div>
+            <div><h2 className="text-[20px] font-extrabold text-[#183451]">Envoyez-nous un message</h2><p className="mt-1 text-[13px] font-semibold text-[#697b8d]">Remplissez le formulaire ci-dessous, nous vous répondrons rapidement.</p></div>
+          </div>
+          <form onSubmit={submitContact} className="grid gap-3.5">
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <label className="flex h-[50px] items-center gap-3 rounded-lg border border-[#dfe5e8] bg-white px-4 text-[#567089] shadow-[0_2px_8px_rgba(24,52,81,.025)]">
+                <UserRound size={18} className="text-[#405d79]"/>
+                <input required value={name} onChange={event=>setName(event.target.value)} placeholder="Votre nom complet *" className="min-w-0 flex-1 border-0 bg-transparent text-[13px] font-semibold outline-none placeholder:text-[#7a8995]"/>
+              </label>
+              <label className="flex h-[50px] items-center gap-3 rounded-lg border border-[#dfe5e8] bg-white px-4 text-[#567089] shadow-[0_2px_8px_rgba(24,52,81,.025)]">
+                <Mail size={18} className="text-[#405d79]"/>
+                <input required type="email" value={email} onChange={event=>setEmail(event.target.value)} placeholder="Votre adresse email *" className="min-w-0 flex-1 border-0 bg-transparent text-[13px] font-semibold outline-none placeholder:text-[#7a8995]"/>
+              </label>
+            </div>
+            <label className="flex h-[50px] items-center gap-3 rounded-lg border border-[#dfe5e8] bg-white px-4 text-[#567089] shadow-[0_2px_8px_rgba(24,52,81,.025)]">
+              <Grid2X2 size={18} className="text-[#405d79]"/>
+              <select required value={subject} onChange={event=>setSubject(event.target.value)} className="min-w-0 flex-1 border-0 bg-transparent text-[13px] font-semibold outline-none">
+                <option value="" disabled>Choisissez un sujet *</option>
+                <option>Question générale</option>
+                <option>Aide pour mon compte</option>
+                <option>Inscription d’une activité</option>
+                <option>Problème technique</option>
+                <option>Autre demande</option>
+              </select>
+              <ChevronDown size={17} className="text-[#405d79]"/>
+            </label>
+            <label className="flex h-[138px] items-start gap-3 rounded-lg border border-[#dfe5e8] bg-white px-4 py-4 text-[#567089] shadow-[0_2px_8px_rgba(24,52,81,.025)]">
+              <Pencil size={18} className="mt-0.5 shrink-0 text-[#405d79]"/>
+              <textarea required value={message} onChange={event=>setMessage(event.target.value)} placeholder="Votre message *" className="h-full min-w-0 flex-1 resize-none border-0 bg-transparent text-[13px] font-semibold outline-none placeholder:text-[#7a8995]"/>
+            </label>
+            <button type="submit" className="ml-auto mt-1 inline-flex h-[48px] items-center justify-center gap-2.5 rounded-lg bg-[#0d5ebd] px-8 text-[13px] font-extrabold text-white shadow-[0_8px_18px_rgba(13,94,189,.18)] transition hover:-translate-y-0.5 hover:bg-[#0b4fa7]">
+              <Send size={17} fill="currentColor"/>Envoyer le message
+            </button>
+          </form>
+        </section>
+      </div>
     </div>
   </div>;
 }
