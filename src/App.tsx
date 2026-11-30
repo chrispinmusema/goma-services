@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ErrorBoundary } from '@/components/error-boundary';
@@ -10,6 +10,8 @@ import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDo
 import { neighborhoods } from './lib/neighborhoods';
 import { supabase } from './lib/supabase';
 import { SiteChatbot } from './components/site-chatbot';
+import type { MapProfessional } from './components/professional-map';
+const ProfessionalMap = lazy(() => import('./components/professional-map').then(module => ({ default: module.ProfessionalMap })));
 
 const client = new QueryClient();
 const navLinks = [['/', 'Accueil'], ['/fonctionnement', 'Comment ça marche'], ['/contact', 'Contact']];
@@ -137,12 +139,13 @@ type LiveSearchRecord = {
   review_count: number;
   approximate_distance_meters: number | null;
 };
+type PublicMapRecord = MapProfessional;
 type ProfessionalMedia = { avatar_path: string | null; portfolio_paths: string[] };
 function professionalMediaUrl(path: string | null | undefined) { return path && supabase ? supabase.storage.from('professional-media').getPublicUrl(path).data.publicUrl : undefined; }
 
 function HomePage() {
   if (supabase) return <LiveHomePage />;
-  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Le catalogue est momentanément indisponible" text="La connexion à la base de données n’est pas configurée sur cette version du site. Les comptes et les fiches doivent être chargés depuis Supabase pour être visibles sur tous les appareils."/><div className="rounded-xl border border-[#ead9b7] bg-[#fff9ee] p-4 text-sm leading-6 text-[#735b35]">Dans Vercel, vérifiez les variables <strong>VITE_SUPABASE_URL</strong> et <strong>VITE_SUPABASE_PUBLISHABLE_KEY</strong>, puis redéployez le projet.</div><Link href="/connexion" className="mt-5 inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Connexion</Link></div>;
+  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Le catalogue est momentanément indisponible" text="Le catalogue est momentanément indisponible. Réessayez dans quelques instants."/><div className="rounded-xl border border-[#ead9b7] bg-[#fff9ee] p-4 text-sm leading-6 text-[#735b35]">Le service est temporairement indisponible. Réessayez un peu plus tard.</div><Link href="/connexion" className="mt-5 inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Connexion</Link></div>;
 }
 
 function LiveHomePage() {
@@ -160,6 +163,37 @@ function LiveHomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapProfessionals, setMapProfessionals] = useState<PublicMapRecord[]>([]);
+  const [mapError, setMapError] = useState('');
+  const [clientLocation, setClientLocation] = useState<{latitude:number;longitude:number} | null>(null);
+  const [locationMessage, setLocationMessage] = useState('');
+
+  useEffect(() => {
+    if (!supabase) return;
+    let active = true;
+    void supabase.rpc('public_professional_map').then(({data,error}) => {
+      if (!active) return;
+      if (error) setMapError('La carte est temporairement indisponible. Réessayez un peu plus tard.');
+      else setMapProfessionals((data ?? []) as PublicMapRecord[]);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const locateClient = () => {
+    if (!navigator.geolocation) { setLocationMessage('La géolocalisation n’est pas disponible sur cet appareil.'); return; }
+    setLocationMessage('Recherche de votre position…');
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        setClientLocation({latitude:position.coords.latitude,longitude:position.coords.longitude});
+        setLocationMessage('Votre position est utilisée uniquement pour centrer la carte et trier les résultats.');
+      },
+      error => setLocationMessage(error.code === error.PERMISSION_DENIED
+        ? 'Autorisez la localisation dans votre navigateur, ou choisissez un quartier dans le filtre.'
+        : 'Votre position n’a pas pu être obtenue. Vérifiez les réglages de localisation de votre appareil.'),
+      {enableHighAccuracy:true,timeout:12000,maximumAge:60000},
+    );
+  };
 
   useEffect(() => {
     if (!supabase) return;
@@ -170,8 +204,8 @@ function LiveHomePage() {
       const [{ data: searchRows, error: searchError }, { data: categoryRows, error: categoryError }, { data: auth }] = await Promise.all([
         supabase.rpc('search_professionals', {
           p_query: submittedTerm.trim() || null,
-          p_latitude: null,
-          p_longitude: null,
+          p_latitude: clientLocation?.latitude ?? null,
+          p_longitude: clientLocation?.longitude ?? null,
           p_radius_meters: 20000,
           p_available_only: availableOnly,
           p_neighborhood: neighborhood || null,
@@ -188,8 +222,8 @@ function LiveHomePage() {
           const { data: mediaRows, error: mediaError } = await supabase.from('professionals').select('profile_id, avatar_path, portfolio_paths').in('profile_id',publicResults.map(row=>row.profile_id));
           if (!active) return;
           // The public search result remains usable if optional media permissions
-          // have not yet been applied in Supabase. The SQL media setup grants
-          // anonymous reads for verified profiles' image paths.
+          // may not yet be enabled. The media access setup grants anonymous
+          // reads for verified profiles' image paths.
           if (!mediaError) setMediaByProfessional(Object.fromEntries((mediaRows??[]).map(row=>[row.profile_id,{avatar_path:row.avatar_path,portfolio_paths:row.portfolio_paths??[]}])));
         } else setMediaByProfessional({});
       }
@@ -214,7 +248,9 @@ function LiveHomePage() {
       if (active) { setError(cause instanceof Error ? cause.message : 'Impossible de charger les professionnels.'); setLoading(false); }
     });
     return () => { active = false; };
-  }, [submittedTerm, neighborhood, availableOnly]);
+  }, [submittedTerm, neighborhood, availableOnly, clientLocation]);
+
+  const visibleMapProfessionals = mapProfessionals.filter(pro => results.some(result => result.profile_id === pro.profile_id));
 
   const toggleFavorite = async (professionalId: string) => {
     if (!supabase) return;
@@ -239,13 +275,15 @@ function LiveHomePage() {
             <label className="flex items-center gap-2 rounded-xl border border-[#e6edf5] bg-[#f7fafd] px-3 py-3 text-[#1f426d]"><MapPin size={16}/><select value={neighborhood} onChange={event=>setNeighborhood(event.target.value)} className="w-full bg-transparent text-sm outline-none" aria-label="Filtrer par quartier"><option value="">Tous les quartiers</option>{neighborhoods.map(place=><option key={place}>{place}</option>)}</select></label>
             <button className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0d5ebd] px-5 py-3 text-sm font-extrabold text-white hover:bg-[#0b4fa5]"><Search size={17}/>Rechercher</button>
           </form>
-          <label className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-[#24415e]"><input type="checkbox" checked={availableOnly} onChange={event=>setAvailableOnly(event.target.checked)} className="accent-[#0d5ebd]"/>Afficher seulement les professionnels disponibles</label>
+          <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2"><label className="inline-flex items-center gap-2 text-xs font-semibold text-[#24415e]"><input type="checkbox" checked={availableOnly} onChange={event=>setAvailableOnly(event.target.checked)} className="accent-[#0d5ebd]"/>Afficher seulement les professionnels disponibles</label><button type="button" onClick={clientLocation?()=>{setClientLocation(null);setLocationMessage('La localisation a été retirée.');}:locateClient} className="inline-flex items-center gap-1.5 rounded-full border border-[#d7e5f7] bg-white px-3 py-2 text-xs font-bold text-[#174572] hover:bg-[#f7fbff]"><Navigation size={14}/>{clientLocation?'Retirer ma position':'Me localiser'}</button></div>
+          {locationMessage&&<p role="status" className="mt-2 text-xs text-[#526575]">{locationMessage}</p>}
         </div>
       </div>
     </section>
     <div className="mx-auto max-w-[1690px] px-4 sm:px-7 lg:px-[4.2%]">
       <section className="py-7" aria-labelledby="live-categories-title"><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 id="live-categories-title" className="border-l-4 border-[#0758d5] pl-3 text-xl font-extrabold text-[#122448]">Métiers disponibles</h2><span className="text-xs font-semibold text-[#71808b]">{categories.length} catégories</span></div><div className="flex flex-wrap gap-2">{categories.map(category=><button key={category.id} onClick={()=>{setTerm(category.name);setSubmittedTerm(category.name)}} className="rounded-full border border-[#d7e2ec] bg-white px-3.5 py-2 text-xs font-bold text-[#34516d] transition hover:border-[#0d5ebd] hover:text-[#0d5ebd]">{category.name}</button>)}</div></section>
-      <section id="results" className="pb-10"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-2xl font-extrabold text-[#183451]">Professionnels vérifiés</h2><p className="mt-1 text-xs text-[#778591]">Les profils ne sont publiés qu’après validation par l’administration.</p></div><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-bold text-[#174572]">{results.length} résultat{results.length===1?'':'s'}</span></div>
+      <section id="results" className="pb-10"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-2xl font-extrabold text-[#183451]">Professionnels vérifiés</h2><p className="mt-1 text-xs text-[#778591]">Les fiches vérifiées apparaissent ici. La carte montre uniquement les professionnels qui ont choisi de partager leur position exacte.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-bold text-[#174572]">{results.length} résultat{results.length===1?'':'s'}</span><button type="button" onClick={()=>setMapOpen(open=>!open)} className="inline-flex items-center gap-2 rounded-full bg-[#183451] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#244d73]"><MapPin size={15}/>{mapOpen?'Masquer la carte':'Voir sur la carte'}</button></div></div>
+        {mapOpen&&<div className="mb-5 overflow-hidden rounded-2xl border border-[#dce5eb] bg-white p-3 shadow-sm sm:p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-[#183451]">Carte des professionnels près de vous</h3><p className="mt-1 text-xs text-[#71808b]">Cliquez sur un repère pour ouvrir le profil. Les repères exacts sont affichés avec l’accord du professionnel.</p></div><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-[11px] font-bold text-[#174572]">{visibleMapProfessionals.length} position{visibleMapProfessionals.length===1?'':'s'} partagée{visibleMapProfessionals.length===1?'':'s'}</span></div><Suspense fallback={<div className="flex h-[420px] items-center justify-center rounded-2xl bg-[#f1f5f7] text-sm text-[#647384]">Chargement de la carte…</div>}><ProfessionalMap professionals={visibleMapProfessionals} clientLocation={clientLocation}/></Suspense><div className="mt-3 flex flex-wrap gap-4 text-[11px] text-[#647384]"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#0d5ebd]"/>Professionnel</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#16a05b]"/>Votre position</span><span>Carte &copy; OpenStreetMap</span></div>{visibleMapProfessionals.length===0&&<p className="mt-3 rounded-lg bg-[#f4f7f9] p-3 text-xs leading-5 text-[#657785]">Aucun professionnel de ces résultats n’a encore publié sa position exacte. Les quartiers restent visibles sur les fiches.</p>}{mapError&&<p role="status" className="mt-3 rounded-lg bg-[#fff9ee] p-3 text-xs leading-5 text-[#735b35]">{mapError}</p>}</div>}
         {actionMessage&&<p role="status" className="mb-4 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{actionMessage}</p>}
         {error&&<p role="alert" className="mb-4 rounded-lg border border-[#f0d8d4] bg-[#fff8f6] p-3 text-sm text-[#9f5145]">Impossible de charger les profils. {error}</p>}
         {loading?<div className="rounded-2xl border border-[#e0e6e8] bg-white p-10 text-center text-sm text-[#647384]">Recherche des professionnels…</div>:results.length===0?<div className="rounded-2xl border border-dashed border-[#cbd5da] bg-white px-5 py-14 text-center"><Search size={22} className="mx-auto text-[#35546d]"/><h3 className="mt-4 font-serif text-lg font-bold text-[#183451]">Aucun profil vérifié pour ces critères</h3><p className="mx-auto mt-1 max-w-md text-sm text-[#74818b]">Les comptes professionnels apparaîtront ici après l’envoi d’une fiche et sa validation par l’administration.</p><Link href="/inscription" className="mt-4 inline-flex rounded-lg bg-[#183451] px-4 py-2.5 text-xs font-bold text-white">Inscrire une activité</Link></div>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{results.map(pro=><article key={pro.profile_id} className="relative rounded-2xl border border-[#e4ebf3] bg-white p-5 shadow-[0_5px_16px_rgba(24,52,81,0.07)]"><div className="flex items-start gap-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eaf2fb] text-sm font-extrabold text-[#174572]">{mediaByProfessional[pro.profile_id]?.avatar_path?<img src={professionalMediaUrl(mediaByProfessional[pro.profile_id].avatar_path)} alt={`Photo de ${pro.display_name}`} className="h-full w-full object-cover"/>:pro.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><div className="min-w-0 flex-1"><h3 className="truncate text-base font-extrabold text-[#102448]">{pro.display_name}</h3><p className="mt-1 text-xs font-semibold text-[#a57934]">{pro.category_name}</p><p className="mt-1 flex items-center gap-1 text-xs text-[#60738d]"><MapPin size={13}/>{pro.neighborhood || 'Goma'}</p></div><button onClick={()=>void toggleFavorite(pro.profile_id)} aria-label={favoriteIds.includes(pro.profile_id)?'Retirer des favoris':'Ajouter aux favoris'} className={`rounded-full p-2 ${favoriteIds.includes(pro.profile_id)?'text-[#e44962]':'text-[#58708f] hover:text-[#e44962]'}`}><Heart size={18} fill={favoriteIds.includes(pro.profile_id)?'currentColor':'none'}/></button></div><p className="mt-4 line-clamp-3 text-sm leading-5 text-[#526575]">{pro.description}</p><div className="mt-3 flex flex-wrap gap-1.5">{(pro.skills??[]).slice(0,4).map(skill=><span key={skill} className="rounded-full bg-[#eaf2ff] px-2.5 py-1 text-[10px] font-semibold text-[#164b96]">{skill}</span>)}</div><div className="mt-4 flex items-center justify-between border-t border-[#edf1f6] pt-3"><div className="text-xs font-bold text-[#29445c]">{pro.review_count ? `${Number(pro.average_rating).toFixed(1)} · ${pro.review_count} avis` : 'Pas encore d’avis'}</div><Link href={`/professionnels/${pro.profile_id}`} className="rounded-full border border-[#2678ff] px-3 py-2 text-xs font-bold text-[#0758d5] hover:bg-[#0758d5] hover:text-white">Voir le profil</Link></div><div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#e4f7eb] px-2.5 py-1 text-[10px] font-bold text-[#168447]"><span className="h-1.5 w-1.5 rounded-full bg-[#16a05b]"/>{pro.available?'Disponible':'Sur demande'}</div></article>)}</div>}
@@ -256,7 +294,7 @@ function LiveHomePage() {
 
 function ProfessionalPage({ params }: { params: { id: string } }) {
   if (supabase) return <LiveProfessionalPage params={params} />;
-  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Profil indisponible" title="Connexion à la base requise" text="Cette page affiche uniquement les fiches enregistrées dans Supabase. Vérifiez la configuration du site puis réessayez."/><Link href="/" className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Retour à l’accueil</Link></div>;
+  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Profil indisponible" title="Profil momentanément indisponible" text="Cette fiche est momentanément inaccessible. Réessayez un peu plus tard."/><Link href="/" className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Retour à l’accueil</Link></div>;
 }
 
 function LiveProfessionalPage({ params }: { params: { id: string } }) {
@@ -437,7 +475,7 @@ function AdminAccessUnavailable() {
   const configured = status !== 'unconfigured';
   return <div className="page-enter mx-auto max-w-3xl px-5 py-16 sm:px-7">
     <PageTitle eyebrow="Accès protégé" title="Espace administrateur" text="Connectez-vous avec le compte auquel le rôle administrateur a été attribué." />
-    {!configured && <div className="mb-6"><InfoNote>Accès fermé. Configurez les variables Supabase et appliquez la migration avant d’activer la connexion administrateur.</InfoNote></div>}
+    {!configured && <div className="mb-6"><InfoNote>L’espace administrateur est momentanément indisponible. Réessayez plus tard ou contactez l’assistance.</InfoNote></div>}
     {configured && <form onSubmit={signIn} className="mb-6 max-w-md space-y-4 rounded-2xl border border-[#e0e6e8] bg-white p-6 shadow-sm">
       <label className="block text-xs font-bold text-[#506273]">Adresse e-mail<input type="email" autoComplete="username" required value={email} onChange={event => setEmail(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" /></label>
       <label className="block text-xs font-bold text-[#506273]">Mot de passe<input type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" /></label>
@@ -456,7 +494,7 @@ function authErrorMessage(error: unknown, action: 'signup' | 'signin') {
   const message = 'message' in error && typeof error.message === 'string' ? error.message : '';
 
   if (status === 429) {
-    return 'Trop de tentatives pour le moment. Attendez 5 minutes avant de réessayer. Ce délai est indicatif : si le problème continue, vérifiez les limites et les e-mails d’authentification dans Supabase.';
+    return 'Trop de tentatives pour le moment. Attendez quelques minutes avant de réessayer.';
   }
   if (action === 'signin' && (code === 'email_not_confirmed' || /email not confirmed/i.test(message))) {
     return 'Votre adresse e-mail n’est pas encore confirmée. Consultez votre boîte de réception puis réessayez.';
@@ -478,7 +516,7 @@ function accountHome(role: string) {
 }
 
 async function ensureAccountProfile(user: { id: string; email?: string; user_metadata?: Record<string, unknown> }) {
-  if (!supabase) throw new Error('La connexion à Supabase n’est pas configurée.');
+  if (!supabase) throw new Error('Le service de compte est momentanément indisponible.');
   const { data: existing, error: readError } = await supabase.from('profiles').select('display_name, role, neighborhood').eq('id', user.id).maybeSingle();
   if (readError) throw readError;
   if (existing) return existing;
@@ -511,7 +549,7 @@ function AuthCallbackPage() {
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (!supabase) { setMessage('La connexion Supabase n’est pas configurée.'); return; }
+    if (!supabase) { setMessage('Le service de compte est momentanément indisponible.'); return; }
     let active = true;
     const isRecovery = new URLSearchParams(window.location.search).get('mode') === 'recovery';
     setRecovery(isRecovery);
@@ -574,7 +612,7 @@ function AuthPage() {
   }, [setLocation]);
   const submit=async(e:FormEvent)=>{
     e.preventDefault(); setMessage(''); setCanResendConfirmation(false);
-    if(!supabase){setMessage('Supabase n’est pas configuré. Ajoutez VITE_SUPABASE_URL et VITE_SUPABASE_PUBLISHABLE_KEY dans .env.local.');return;}
+    if(!supabase){setMessage('Le service de compte est momentanément indisponible. Réessayez plus tard.');return;}
     setBusy(true);
     try {
       if(signup){
@@ -637,7 +675,7 @@ function AuthPage() {
 
 function ClientSpace() {
   if (supabase) return <LiveClientSpace />;
-  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Espace client indisponible" text="La connexion à Supabase n’est pas configurée pour ce site."/><InfoNote>Connectez les variables Supabase dans Vercel et redéployez pour ouvrir votre compte réel.</InfoNote></div>;
+  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Espace client indisponible" text="Le service de compte est momentanément indisponible."/><InfoNote>Réessayez un peu plus tard pour accéder à votre compte.</InfoNote></div>;
 }
 
 function LiveClientSpace() {
@@ -684,7 +722,7 @@ function LiveClientSpace() {
   }, []);
   if (loading) return <div className="mx-auto max-w-3xl px-5 py-16 text-sm text-[#647384]">Vérification de votre compte…</div>;
   if (!email) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Espace client" title="Connectez-vous pour continuer" text="La consultation des professionnels reste publique. Connectez-vous ou créez un compte client pour suivre vos demandes et favoris."/><div className="flex flex-wrap gap-3"><Link href="/connexion?next=%2Fespace%2Fclient" className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Se connecter</Link><Link href="/inscription?next=%2Fespace%2Fclient" className="inline-flex rounded-lg border border-[#dfe5e8] bg-white px-4 py-3 text-sm font-bold text-[#405268]">Créer un compte client</Link></div>{error&&<p role="alert" className="mt-3 text-sm text-[#a34436]">{error}</p>}</div>;
-  if (role !== 'client') return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Compte Supabase · vérifié" title={`Bonjour, ${name}`} text={`Ce compte est enregistré comme ${role === 'professional' ? 'professionnel' : 'administrateur'}, pas comme client.`}/><Link href={accountHome(role)} className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Ouvrir mon espace</Link></div>;
+  if (role !== 'client') return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Compte vérifié" title={`Bonjour, ${name}`} text={`Ce compte est enregistré comme ${role === 'professional' ? 'professionnel' : 'administrateur'}, pas comme client.`}/><Link href={accountHome(role)} className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Ouvrir mon espace</Link></div>;
   const roleLabel = 'Client';
   const professionalById = new Map(professionals.map(pro=>[pro.profile_id,pro]));
   const clientRequests = requests.filter(request=>request.status!=='cancelled');
@@ -717,7 +755,7 @@ function professionalRequestTransitions(status: string) { return status==='pendi
 
 function ProSpace() {
   if (supabase) return <LiveProSpace />;
-  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Espace professionnel indisponible" text="La connexion à la base de données n’est pas configurée pour ce site. Ajoutez les variables Supabase dans Vercel et redéployez."/><InfoNote>La fiche professionnelle ne peut pas être enregistrée tant que Supabase n’est pas configuré.</InfoNote></div>;
+  return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Espace professionnel indisponible" text="L’espace professionnel est momentanément indisponible. Réessayez un peu plus tard."/><InfoNote>Votre fiche ne peut pas être enregistrée pour le moment. Réessayez plus tard.</InfoNote></div>;
 }
 
 type ProfessionalFormState = {
@@ -729,11 +767,15 @@ type ProfessionalFormState = {
   available: boolean;
   serviceArea: string;
   phone: string;
+  latitude: string;
+  longitude: string;
+  shareExactLocation: boolean;
 };
 
 const emptyProfessionalForm: ProfessionalFormState = {
   displayName: '', neighborhood: neighborhoods[0], categoryId: '', description: '',
   experienceYears: '0', available: false, serviceArea: '', phone: '',
+  latitude: '', longitude: '', shareExactLocation: false,
 };
 
 function LiveProSpace() {
@@ -797,7 +839,15 @@ function LiveProSpace() {
             experienceYears: String(professional.experience_years ?? 0),
             available: Boolean(professional.available), serviceArea: (professional.service_area ?? []).join(', '),
             phone: professional.public_contact_phone ?? '',
+            latitude: '', longitude: '', shareExactLocation: false,
           });
+          const { data: locationRows } = await supabase.rpc('my_professional_location');
+          const savedLocation = (locationRows ?? [])[0] as {latitude:number|null;longitude:number|null;share_exact_location:boolean} | undefined;
+          if (active && savedLocation) setForm(current=>({...current,
+            latitude: savedLocation.latitude == null ? '' : String(savedLocation.latitude),
+            longitude: savedLocation.longitude == null ? '' : String(savedLocation.longitude),
+            shareExactLocation: Boolean(savedLocation.share_exact_location),
+          }));
         } else {
           setForm(current => ({ ...current, displayName: profile.display_name ?? '', neighborhood: profile.neighborhood ?? neighborhoods[0] }));
         }
@@ -828,6 +878,19 @@ function LiveProSpace() {
     setForm(current => ({ ...current, [key]: value }));
   };
 
+  const captureProfessionalLocation = () => {
+    if (!navigator.geolocation) { setMessage('La géolocalisation n’est pas disponible sur cet appareil.'); return; }
+    setMessage('Recherche de votre position…');
+    navigator.geolocation.getCurrentPosition(position=>{
+      updateForm('latitude',position.coords.latitude.toFixed(6));
+      updateForm('longitude',position.coords.longitude.toFixed(6));
+      setMessage('Position enregistrée dans le formulaire. Cliquez sur « Enregistrer ma fiche » pour la sauvegarder.');
+    },error=>setMessage(error.code===error.PERMISSION_DENIED
+      ? 'Autorisez la localisation dans votre navigateur, ou saisissez les coordonnées de votre lieu professionnel.'
+      : 'Position indisponible. Vérifiez que votre navigateur peut accéder à la localisation.'),
+    {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+  };
+
   const saveProfessional = async (event: FormEvent) => {
     event.preventDefault();
     if (!supabase || !userId) return;
@@ -836,6 +899,12 @@ function LiveProSpace() {
     if (form.description.trim().length < 20) { setMessage('Ajoutez une présentation d’au moins 20 caractères.'); return; }
     const years = Number(form.experienceYears);
     if (!Number.isInteger(years) || years < 0 || years > 80) { setMessage('Indiquez une expérience comprise entre 0 et 80 ans.'); return; }
+    const latitude = form.latitude.trim() ? Number(form.latitude) : null;
+    const longitude = form.longitude.trim() ? Number(form.longitude) : null;
+    if ((latitude === null) !== (longitude === null) || (latitude !== null && (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || longitude === null || !Number.isFinite(longitude) || longitude < -180 || longitude > 180))) {
+      setMessage('Vérifiez les coordonnées GPS : latitude entre -90 et 90, longitude entre -180 et 180.');
+      return;
+    }
     const serviceArea = [...new Set(form.serviceArea.split(',').map(area => area.trim()).filter(Boolean))];
     setSaving(true);
     try {
@@ -856,6 +925,12 @@ function LiveProSpace() {
         }).eq('profile_id', userId)
         : await supabase.from('professionals').insert(professionalValues);
       if (write.error) throw write.error;
+      const { error: locationError } = await supabase.rpc('set_my_professional_location', {
+        p_latitude: latitude,
+        p_longitude: longitude,
+        p_share_exact_location: latitude !== null && form.shareExactLocation,
+      });
+      if (locationError) throw locationError;
       const { error: clearSkillsError } = await supabase.from('professional_skills').delete().eq('professional_id', userId);
       if (clearSkillsError) throw clearSkillsError;
       if (selectedSkillIds.length) {
@@ -947,13 +1022,14 @@ function LiveProSpace() {
   if (role !== 'professional') return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Espace réservé" title="Ce compte est un compte client" text="La session ouverte n’a pas le rôle professionnel. Déconnectez-vous pour créer une activité ou vous connecter avec un autre compte professionnel."/><button onClick={()=>void switchToProfessionalAccount()} className="rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Changer de compte professionnel</button>{message&&<p role="alert" className="mt-3 text-sm text-[#a34436]">{message}</p>}</div>;
 
   return <div className="page-enter mx-auto max-w-[900px] px-4 py-10 sm:px-7">
-    <PageTitle eyebrow="Espace professionnel · compte réel" title={status ? 'Ma fiche professionnelle' : 'Créer ma fiche professionnelle'} text={status==='verified'?'Gérez les informations de votre profil et vos demandes clients.':"Ces informations seront enregistrées dans Supabase. Votre fiche restera en attente avant validation."} />
+    <PageTitle eyebrow="Espace professionnel · compte réel" title={status ? 'Ma fiche professionnelle' : 'Créer ma fiche professionnelle'} text={status==='verified'?'Gérez les informations de votre profil et vos demandes clients.':"Complétez votre fiche professionnelle. Elle sera visible après validation."} />
     <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#cfe4d4] bg-[#f5fbf6] px-4 py-3 text-xs"><span className="rounded-full bg-[#e4f3e7] px-2.5 py-1 font-extrabold text-[#327044]">Compte professionnel réel</span><span className="font-semibold text-[#29445c]">{form.displayName}</span><span className="text-[#667887]">{userEmail}</span></div>
     <section className="mb-5 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-sm sm:p-6"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-serif text-lg font-bold text-[#183451]">Complétude du profil</h2><p className="mt-1 text-xs text-[#71808b]">Les informations principales aident les clients à vous identifier et à vous trouver.</p></div><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-extrabold text-[#174572]">{completedProfileFields}/{completionChecklist.length} éléments</span></div><div className="mt-4 h-2 overflow-hidden rounded-full bg-[#edf1f3]" role="progressbar" aria-label="Complétude du profil" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completionPercent}><div className="h-full rounded-full bg-[#0d5ebd] transition-all" style={{width:`${completionPercent}%`}}/></div><ul className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{completionChecklist.map(item=><li key={item.label} className={`flex items-center gap-2 text-xs ${item.complete?'font-semibold text-[#327044]':'text-[#71808b]'}`}><span aria-hidden="true" className={`flex h-4 w-4 items-center justify-center rounded-full ${item.complete?'bg-[#e4f3e7]':'border border-[#cbd5da]'}`}>{item.complete&&<Check size={11}/>}</span>{item.label}</li>)}</ul></section>
     <div className="mb-5"><div className="flex items-start gap-3 rounded-xl border border-[#d7e5f7] bg-[#f3f8ff] p-4 text-sm leading-6 text-[#34516d]"><Info size={17} className="mt-0.5 shrink-0 text-[#0d5ebd]"/><p>Les fiches sont publiées après vérification par l’administration. Seuls le nom, le quartier, le métier et les informations professionnelles renseignées seront affichés publiquement.</p></div></div>
     {status && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead9b7] bg-[#fff9ee] px-4 py-3 text-sm text-[#735b35]"><span>État de la fiche : <strong>{status === 'verified' ? 'Vérifiée et publiée' : status === 'rejected' ? 'À corriger' : status === 'suspended' ? 'Suspendue' : 'En attente de validation'}</strong></span>{status==='verified'&&<Link href={`/professionnels/${userId}`} className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5d7b8] bg-white px-3 py-2 text-xs font-bold text-[#705a32]">Voir mon profil public <ArrowRight size={13}/></Link>}</div>}
-    {categories.length === 0 && <div className="mb-5"><InfoNote>Aucune catégorie n’est disponible. L’administrateur doit exécuter le script `05_seed_data.sql` dans Supabase.</InfoNote></div>}
-    <section className="mb-5 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-6"><h2 className="font-serif text-lg font-bold text-[#183451]">Photos professionnelles</h2><p className="mt-1 text-xs leading-5 text-[#778590]">Ces images seront stockées dans Supabase et visibles sur votre fiche après validation. PNG, JPEG ou WebP, 2 Mo maximum par image.</p><div className="mt-4 grid gap-5 sm:grid-cols-[160px_1fr]"><div><div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border border-[#dfe5e8] bg-[#edf4fc] text-2xl font-extrabold text-[#174572]">{avatarPath?<img src={professionalMediaUrl(avatarPath)} alt="Photo de profil professionnel" className="h-full w-full object-cover"/>:form.displayName.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><label className="mt-3 block text-[10px] font-bold text-[#506273]">Photo de profil<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files?.[0]??null,'avatar');event.currentTarget.value=''}} className="mt-1.5 block w-full text-[10px] font-normal"/></label>{avatarPath&&<button type="button" onClick={()=>deleteProfessionalMedia(avatarPath,'avatar')} className="mt-2 text-[10px] font-bold text-[#9f5145]">Supprimer la photo</button>}</div><div><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold text-[#506273]">Réalisations ({portfolioPaths.length}/6)</p><p className="mt-1 text-[10px] text-[#81909b]">Ajoutez des exemples de travaux effectués.</p></div><label className="cursor-pointer rounded-lg border border-[#dfe5e8] bg-white px-3 py-2 text-[10px] font-bold text-[#405268]">Ajouter des photos<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={portfolioPaths.length>=6} onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files,'portfolio');event.currentTarget.value=''}} className="sr-only"/></label></div><div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">{portfolioPaths.map(path=><div key={path} className="relative aspect-square overflow-hidden rounded-lg border border-[#dfe5e8]"><img src={professionalMediaUrl(path)} alt="Réalisation professionnelle" className="h-full w-full object-cover"/><button type="button" onClick={()=>deleteProfessionalMedia(path,'portfolio')} aria-label="Supprimer cette réalisation" className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#9f5145] shadow"><X size={14}/></button></div>)}{portfolioPaths.length===0&&<div className="col-span-full rounded-lg border border-dashed border-[#d4dde0] p-6 text-center text-xs text-[#87939b]">Aucune réalisation ajoutée.</div>}</div></div></div>{mediaMessage&&<p role="status" className="mt-3 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{mediaMessage}</p>}</section>
+    {categories.length === 0 && <div className="mb-5"><InfoNote>Aucun métier n’est disponible pour le moment. Réessayez plus tard ou contactez l’assistance.</InfoNote></div>}
+    <section className="mb-5 rounded-2xl border border-[#dbe5ed] bg-white p-5 shadow-sm sm:p-6"><div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#edf4fc] text-[#0d5ebd]"><MapPin size={19}/></span><div><h2 className="font-serif text-lg font-bold text-[#183451]">Ma position sur la carte</h2><p className="mt-1 text-xs leading-5 text-[#71808b]">Enregistrez le point de votre lieu professionnel. La position exacte ne sera montrée aux clients que si vous cochez l’autorisation ci-dessous. Votre adresse personnelle n’est pas nécessaire.</p></div></div><button type="button" onClick={captureProfessionalLocation} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#d7e5f7] bg-[#f7fbff] px-4 py-2 text-xs font-bold text-[#174572]"><Navigation size={14}/>Utiliser ma position actuelle</button><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold text-[#506273]">Latitude<input inputMode="decimal" value={form.latitude} onChange={e=>updateForm('latitude',e.target.value)} placeholder="Ex. -1.670000" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-2.5 text-sm font-normal"/></label><label className="text-xs font-bold text-[#506273]">Longitude<input inputMode="decimal" value={form.longitude} onChange={e=>updateForm('longitude',e.target.value)} placeholder="Ex. 29.222000" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-2.5 text-sm font-normal"/></label></div><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-[#f5f8fa] p-4 text-xs leading-5 text-[#435c70]"><input type="checkbox" checked={form.shareExactLocation} disabled={!form.latitude||!form.longitude} onChange={e=>updateForm('shareExactLocation',e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0d5ebd]"/><span><strong>J’autorise l’affichage de ma position exacte aux visiteurs</strong><br/>Sans cette autorisation, le point reste privé et seule ma zone/quartier est affiché.</span></label></section>
+    <section className="mb-5 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-6"><h2 className="font-serif text-lg font-bold text-[#183451]">Photos professionnelles</h2><p className="mt-1 text-xs leading-5 text-[#778590]">Ces images pourront apparaître sur votre fiche après validation. PNG, JPEG ou WebP, 2 Mo maximum par image.</p><div className="mt-4 grid gap-5 sm:grid-cols-[160px_1fr]"><div><div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border border-[#dfe5e8] bg-[#edf4fc] text-2xl font-extrabold text-[#174572]">{avatarPath?<img src={professionalMediaUrl(avatarPath)} alt="Photo de profil professionnel" className="h-full w-full object-cover"/>:form.displayName.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><label className="mt-3 block text-[10px] font-bold text-[#506273]">Photo de profil<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files?.[0]??null,'avatar');event.currentTarget.value=''}} className="mt-1.5 block w-full text-[10px] font-normal"/></label>{avatarPath&&<button type="button" onClick={()=>deleteProfessionalMedia(avatarPath,'avatar')} className="mt-2 text-[10px] font-bold text-[#9f5145]">Supprimer la photo</button>}</div><div><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold text-[#506273]">Réalisations ({portfolioPaths.length}/6)</p><p className="mt-1 text-[10px] text-[#81909b]">Ajoutez des exemples de travaux effectués.</p></div><label className="cursor-pointer rounded-lg border border-[#dfe5e8] bg-white px-3 py-2 text-[10px] font-bold text-[#405268]">Ajouter des photos<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={portfolioPaths.length>=6} onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files,'portfolio');event.currentTarget.value=''}} className="sr-only"/></label></div><div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">{portfolioPaths.map(path=><div key={path} className="relative aspect-square overflow-hidden rounded-lg border border-[#dfe5e8]"><img src={professionalMediaUrl(path)} alt="Réalisation professionnelle" className="h-full w-full object-cover"/><button type="button" onClick={()=>deleteProfessionalMedia(path,'portfolio')} aria-label="Supprimer cette réalisation" className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#9f5145] shadow"><X size={14}/></button></div>)}{portfolioPaths.length===0&&<div className="col-span-full rounded-lg border border-dashed border-[#d4dde0] p-6 text-center text-xs text-[#87939b]">Aucune réalisation ajoutée.</div>}</div></div></div>{mediaMessage&&<p role="status" className="mt-3 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{mediaMessage}</p>}</section>
     <form onSubmit={saveProfessional} className="rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-7">
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block text-xs font-bold text-[#506273]">Nom affiché<input required maxLength={100} value={form.displayName} onChange={e=>updateForm('displayName',e.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal"/></label>
@@ -963,7 +1039,7 @@ function LiveProSpace() {
         <label className="block text-xs font-bold text-[#506273]">Expérience (années)<input type="number" min="0" max="80" step="1" required value={form.experienceYears} onChange={e=>updateForm('experienceYears',e.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal"/></label>
       </div>
       <label className="mt-4 block text-xs font-bold text-[#506273]">Présentation professionnelle<textarea required minLength={20} maxLength={3000} rows={5} value={form.description} onChange={e=>updateForm('description',e.target.value)} placeholder="Décrivez vos services et votre expérience…" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal"/></label>
-      <fieldset className="mt-4 rounded-xl border border-[#e5eaed] p-4"><legend className="px-1 text-xs font-bold text-[#506273]">Compétences précises</legend>{skillOptions.length?<div className="flex flex-wrap gap-2">{skillOptions.map(skill=><label key={skill.id} className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold ${selectedSkillIds.includes(skill.id)?'border-[#0d5ebd] bg-[#edf4fc] text-[#174572]':'border-[#dfe5e8] bg-white text-[#657785]'}`}><input type="checkbox" checked={selectedSkillIds.includes(skill.id)} onChange={event=>setSelectedSkillIds(current=>event.target.checked?[...current,skill.id]:current.filter(id=>id!==skill.id))} className="accent-[#0d5ebd]"/>{skill.name}</label>)}</div>:<p className="text-xs leading-5 text-[#81909b]">Aucune compétence n’est configurée pour ce métier. Votre métier et votre présentation restent enregistrés ; l’administrateur peut ajouter des compétences dans Supabase.</p>}</fieldset>
+      <fieldset className="mt-4 rounded-xl border border-[#e5eaed] p-4"><legend className="px-1 text-xs font-bold text-[#506273]">Compétences précises</legend>{skillOptions.length?<div className="flex flex-wrap gap-2">{skillOptions.map(skill=><label key={skill.id} className={`inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-xs font-semibold ${selectedSkillIds.includes(skill.id)?'border-[#0d5ebd] bg-[#edf4fc] text-[#174572]':'border-[#dfe5e8] bg-white text-[#657785]'}`}><input type="checkbox" checked={selectedSkillIds.includes(skill.id)} onChange={event=>setSelectedSkillIds(current=>event.target.checked?[...current,skill.id]:current.filter(id=>id!==skill.id))} className="accent-[#0d5ebd]"/>{skill.name}</label>)}</div>:<p className="text-xs leading-5 text-[#81909b]">Aucune compétence n’est configurée pour ce métier. Votre métier et votre présentation seront bien pris en compte. Aucune compétence supplémentaire n’est proposée pour le moment.</p>}</fieldset>
       <label className="mt-4 block text-xs font-bold text-[#506273]">Zones d’intervention <span className="font-normal text-[#81909b]">(séparées par des virgules)</span><input value={form.serviceArea} onChange={e=>updateForm('serviceArea',e.target.value)} placeholder="Himbi, Katindo…" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal"/></label>
       <label className="mt-4 flex cursor-pointer items-center gap-3 rounded-xl bg-[#f5f8fa] p-4 text-sm font-semibold text-[#435c70]"><input type="checkbox" checked={form.available} onChange={e=>updateForm('available',e.target.checked)} className="h-4 w-4 accent-[#0d5ebd]"/>Je suis disponible pour recevoir des demandes</label>
       {message && <p role="status" className="mt-4 rounded-lg bg-[#f3f6f7] p-3 text-sm leading-5 text-[#526575]">{message}</p>}
@@ -1018,7 +1094,7 @@ function LiveAdminPage() {
     const loadErrors: string[] = [];
     if (accountError) {
       loadErrors.push(accountError.code === 'PGRST202' || accountError.message.includes('admin_list_accounts')
-        ? 'La liste des comptes manque dans Supabase. Exécutez supabase/sql-editor/06_admin_accounts.sql.'
+        ? 'La liste des comptes est temporairement indisponible.'
         : `Comptes : ${accountError.message}`);
     } else {
       setAccounts((accountRows ?? []) as AdminAccountRecord[]);
@@ -1026,7 +1102,7 @@ function LiveAdminPage() {
 
     if (professionalError) {
       loadErrors.push(professionalError.code === 'PGRST202' || professionalError.message.includes('admin_list_professionals')
-        ? 'La liste des fiches détaillées manque dans Supabase. Exécutez supabase/sql-editor/08_admin_professional_details.sql.'
+        ? 'La liste des fiches est temporairement indisponible.'
         : `Fiches professionnelles : ${professionalError.message}`);
     } else {
       const proRows = (professionalRows ?? []) as Omit<AdminProfessionalRecord,'avatar_path'|'portfolio_paths'>[];
@@ -1036,7 +1112,7 @@ function LiveAdminPage() {
         : { data: [], error: null };
       if (mediaError) {
         loadErrors.push(mediaError.message.includes('avatar_path') || mediaError.message.includes('portfolio_paths')
-          ? 'Les photos de profils ne sont pas installées. Exécutez supabase/sql-editor/09_professional_media.sql.'
+          ? 'Les photos des profils sont temporairement indisponibles.'
           : `Photos professionnelles : ${mediaError.message}`);
       }
       const mediaEntries = (mediaRows??[]) as {profile_id:string;avatar_path:string|null;portfolio_paths:string[]|null}[];
@@ -1045,7 +1121,7 @@ function LiveAdminPage() {
     }
 
     if (categoryError || skillError) {
-      loadErrors.push('Le catalogue de métiers ou de compétences ne peut pas être chargé. Vérifiez ses politiques RLS dans Supabase.');
+      loadErrors.push('Le catalogue de métiers et de compétences est temporairement indisponible.');
     } else {
       setCategories((categoryRows??[]) as AdminCategoryRecord[]);
       setSkills((skillRows??[]) as AdminSkillRecord[]);
@@ -1120,7 +1196,7 @@ function LiveAdminPage() {
   };
 
   const catalogError = (error: {code?:string;message:string}) => {
-    if (error.code==='42501' || /permission denied/i.test(error.message)) return 'Permission SQL manquante. Exécutez supabase/sql-editor/11_admin_catalog_management.sql dans Supabase.';
+    if (error.code==='42501' || /permission denied/i.test(error.message)) return 'Cette action n’est pas disponible pour le moment. Réessayez plus tard.';
     if (error.code==='23503') return 'Cette ligne est encore utilisée par une fiche ou une compétence. Détachez-la avant de la supprimer.';
     if (error.code==='23505') return 'Ce nom existe déjà dans cette catégorie.';
     return error.message;
@@ -1175,12 +1251,12 @@ function LiveAdminPage() {
   const statusName = (status: string) => status === 'verified' ? 'Validé' : status === 'rejected' ? 'Refusé' : status === 'suspended' ? 'Suspendu' : 'En attente';
 
   return <div className="page-enter mx-auto max-w-[1240px] px-4 py-6 sm:px-7 sm:py-8">
-    <div className="mb-7 flex flex-col justify-between gap-4 rounded-3xl bg-gradient-to-br from-[#10385e] via-[#174572] to-[#0d5ebd] p-6 text-white shadow-[0_18px_40px_rgba(16,56,94,.18)] sm:flex-row sm:items-end sm:p-8"><div><div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.2em] text-[#f4c35e]"><ShieldCheck size={15}/> Administration connectée</div><h1 className="font-serif text-3xl font-extrabold tracking-tight sm:text-4xl">Comptes réels</h1><p className="mt-2 max-w-xl text-sm leading-6 text-blue-100">Cette liste est chargée depuis Supabase, y compris les comptes qui n’ont pas encore créé leur fiche.</p></div><button onClick={()=>void refresh()} className="rounded-lg border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/20">Actualiser</button></div>
+    <div className="mb-7 flex flex-col justify-between gap-4 rounded-3xl bg-gradient-to-br from-[#10385e] via-[#174572] to-[#0d5ebd] p-6 text-white shadow-[0_18px_40px_rgba(16,56,94,.18)] sm:flex-row sm:items-end sm:p-8"><div><div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[.2em] text-[#f4c35e]"><ShieldCheck size={15}/> Administration connectée</div><h1 className="font-serif text-3xl font-extrabold tracking-tight sm:text-4xl">Comptes réels</h1><p className="mt-2 max-w-xl text-sm leading-6 text-blue-100">Consultez les comptes inscrits, y compris ceux qui n’ont pas encore créé leur fiche.</p></div><button onClick={()=>void refresh()} className="rounded-lg border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-bold text-white hover:bg-white/20">Actualiser</button></div>
     <div className="mb-5 rounded-xl border border-[#d7e5f7] bg-[#f3f8ff] px-4 py-3 text-xs leading-5 text-[#34516d]">Un compte client ou professionnel peut être présent ici sans apparaître dans la recherche. Les professionnels doivent créer une fiche puis attendre sa validation.</div>
     <div className="mb-5 grid gap-3 sm:grid-cols-3"><Metric label="Comptes enregistrés" value={String(accounts.length)}/><Metric label="Professionnels actifs" value={String(professionals.filter(pro=>pro.status==='verified').length)}/><Metric label="Fiches à examiner" value={String(professionals.filter(pro=>pro.status==='pending').length)}/></div>
     <div role="tablist" aria-label="Données administrateur" className="flex flex-wrap gap-1 rounded-xl border border-[#e4eaf0] bg-white p-1.5 shadow-sm"><button role="tab" aria-selected={tab==='accounts'} onClick={()=>setTab('accounts')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='accounts'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Comptes ({accounts.length})</button><button role="tab" aria-selected={tab==='professionals'} onClick={()=>setTab('professionals')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='professionals'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Fiches professionnelles ({professionals.length})</button><button role="tab" aria-selected={tab==='catalog'} onClick={()=>setTab('catalog')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='catalog'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Métiers et compétences ({categories.length})</button></div>
     {error&&<p role="alert" className="mt-4 rounded-xl border border-[#f0d8d4] bg-[#fff8f6] px-4 py-3 text-sm text-[#9f5145]">{error}</p>}{notice&&<p role="status" className="mt-4 rounded-xl border border-[#cfe4d4] bg-[#f5fbf6] px-4 py-3 text-sm text-[#327044]">{notice}</p>}
-    {loading?<div className="mt-5 rounded-2xl border border-[#e0e6e8] bg-white p-10 text-center text-sm text-[#647384]">Chargement des données Supabase…</div>:tab==='catalog'?<AdminCatalogPanel categories={categories} skills={skills} categoryName={categoryName} categoryDescription={categoryDescription} skillDrafts={skillDrafts} pendingDeleteCategory={pendingDeleteCategory} pendingDeleteSkill={pendingDeleteSkill} busy={catalogBusy} message={catalogMessage} onCategoryName={setCategoryName} onCategoryDescription={setCategoryDescription} onSkillDraft={(id,value)=>setSkillDrafts(current=>({...current,[id]:value}))} onAddCategory={addCategory} onAddSkill={addSkill} onDeleteCategory={deleteCategory} onDeleteSkill={deleteSkill} onCancelDeleteCategory={()=>setPendingDeleteCategory("")} onCancelDeleteSkill={()=>setPendingDeleteSkill("")} />:tab==='accounts'?<section className="mt-4 overflow-x-auto rounded-2xl border border-[#e0e6e8] bg-white shadow-sm"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f5f8fa] text-[10px] uppercase tracking-wider text-[#71808b]"><tr><th className="p-4">Adresse du compte</th><th className="p-4">Nom</th><th className="p-4">Type</th><th className="p-4">Quartier</th><th className="p-4">Profil</th><th className="p-4">Inscription</th><th className="p-4">Action</th></tr></thead><tbody>{accounts.map(account=><tr key={account.user_id} className="border-t border-[#edf0f1]"><td className="p-4 font-semibold text-[#29445c]">{account.email || 'E-mail indisponible'}</td><td className="p-4 text-[#526575]">{account.display_name}</td><td className="p-4"><span className="rounded-full bg-[#edf4fc] px-2.5 py-1 text-xs font-bold text-[#174572]">{roleName(account.role)}</span></td><td className="p-4 text-[#637480]">{account.neighborhood || '—'}</td><td className="p-4">{account.profile_exists?<span className="text-xs font-bold text-[#327044]">Créé</span>:<span className="text-xs font-bold text-[#a65445]">Manquant</span>}</td><td className="p-4 text-xs text-[#71808b]">{new Date(account.created_at).toLocaleDateString('fr-FR')}</td><td className="p-4">{account.user_id===currentAdminId?<span className="text-xs font-semibold text-[#87939b]">Compte actuel</span>:pendingDeleteAccount===account.user_id?<div className="min-w-[210px] space-y-2"><p className="text-xs font-semibold leading-5 text-[#9f5145]">{`Supprimer définitivement ${account.display_name} (${account.email || 'e-mail indisponible'}), sa fiche, ses données liées et ses photos ?`}</p><div className="flex gap-2"><button type="button" disabled={deletingAccount===account.user_id} onClick={()=>void deleteAccount(account)} className="rounded-lg bg-[#9f5145] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{deletingAccount===account.user_id?'Suppression…':'Confirmer'}</button><button type="button" disabled={Boolean(deletingAccount)} onClick={()=>setPendingDeleteAccount("")} className="rounded-lg border border-[#dfe5e8] px-3 py-2 text-xs font-bold text-[#526575]">Annuler</button></div></div>:<button type="button" disabled={Boolean(deletingAccount)} onClick={()=>void deleteAccount(account)} className="rounded-lg border border-[#e7d5d2] px-3 py-2 text-xs font-bold text-[#994d43] hover:bg-[#fff8f6] disabled:opacity-60">Supprimer</button>}</td></tr>)}{accounts.length===0&&<tr><td colSpan={7} className="p-10 text-center text-sm text-[#71808b]">Aucun compte Auth trouvé.</td></tr>}</tbody></table></section>:<section className="mt-4 space-y-3">{professionals.map(pro=><AdminProfessionalCard key={pro.profile_id} pro={pro} reason={reasons[pro.profile_id]??''} busy={busyId===pro.profile_id} onReason={value=>setReasons(prev=>({...prev,[pro.profile_id]:value}))} onReview={status=>void review(pro.profile_id,status)}/ >)}{professionals.length===0&&<div className="rounded-2xl border border-dashed border-[#ccd7dc] bg-white px-5 py-12 text-center text-sm text-[#71808b]">Aucune fiche professionnelle n’a encore été envoyée.</div>}</section>}
+    {loading?<div className="mt-5 rounded-2xl border border-[#e0e6e8] bg-white p-10 text-center text-sm text-[#647384]">Chargement des informations…</div>:tab==='catalog'?<AdminCatalogPanel categories={categories} skills={skills} categoryName={categoryName} categoryDescription={categoryDescription} skillDrafts={skillDrafts} pendingDeleteCategory={pendingDeleteCategory} pendingDeleteSkill={pendingDeleteSkill} busy={catalogBusy} message={catalogMessage} onCategoryName={setCategoryName} onCategoryDescription={setCategoryDescription} onSkillDraft={(id,value)=>setSkillDrafts(current=>({...current,[id]:value}))} onAddCategory={addCategory} onAddSkill={addSkill} onDeleteCategory={deleteCategory} onDeleteSkill={deleteSkill} onCancelDeleteCategory={()=>setPendingDeleteCategory("")} onCancelDeleteSkill={()=>setPendingDeleteSkill("")} />:tab==='accounts'?<section className="mt-4 overflow-x-auto rounded-2xl border border-[#e0e6e8] bg-white shadow-sm"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f5f8fa] text-[10px] uppercase tracking-wider text-[#71808b]"><tr><th className="p-4">Adresse du compte</th><th className="p-4">Nom</th><th className="p-4">Type</th><th className="p-4">Quartier</th><th className="p-4">Profil</th><th className="p-4">Inscription</th><th className="p-4">Action</th></tr></thead><tbody>{accounts.map(account=><tr key={account.user_id} className="border-t border-[#edf0f1]"><td className="p-4 font-semibold text-[#29445c]">{account.email || 'E-mail indisponible'}</td><td className="p-4 text-[#526575]">{account.display_name}</td><td className="p-4"><span className="rounded-full bg-[#edf4fc] px-2.5 py-1 text-xs font-bold text-[#174572]">{roleName(account.role)}</span></td><td className="p-4 text-[#637480]">{account.neighborhood || '—'}</td><td className="p-4">{account.profile_exists?<span className="text-xs font-bold text-[#327044]">Créé</span>:<span className="text-xs font-bold text-[#a65445]">Manquant</span>}</td><td className="p-4 text-xs text-[#71808b]">{new Date(account.created_at).toLocaleDateString('fr-FR')}</td><td className="p-4">{account.user_id===currentAdminId?<span className="text-xs font-semibold text-[#87939b]">Compte actuel</span>:pendingDeleteAccount===account.user_id?<div className="min-w-[210px] space-y-2"><p className="text-xs font-semibold leading-5 text-[#9f5145]">{`Supprimer définitivement ${account.display_name} (${account.email || 'e-mail indisponible'}), sa fiche, ses données liées et ses photos ?`}</p><div className="flex gap-2"><button type="button" disabled={deletingAccount===account.user_id} onClick={()=>void deleteAccount(account)} className="rounded-lg bg-[#9f5145] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{deletingAccount===account.user_id?'Suppression…':'Confirmer'}</button><button type="button" disabled={Boolean(deletingAccount)} onClick={()=>setPendingDeleteAccount("")} className="rounded-lg border border-[#dfe5e8] px-3 py-2 text-xs font-bold text-[#526575]">Annuler</button></div></div>:<button type="button" disabled={Boolean(deletingAccount)} onClick={()=>void deleteAccount(account)} className="rounded-lg border border-[#e7d5d2] px-3 py-2 text-xs font-bold text-[#994d43] hover:bg-[#fff8f6] disabled:opacity-60">Supprimer</button>}</td></tr>)}{accounts.length===0&&<tr><td colSpan={7} className="p-10 text-center text-sm text-[#71808b]">Aucun compte Auth trouvé.</td></tr>}</tbody></table></section>:<section className="mt-4 space-y-3">{professionals.map(pro=><AdminProfessionalCard key={pro.profile_id} pro={pro} reason={reasons[pro.profile_id]??''} busy={busyId===pro.profile_id} onReason={value=>setReasons(prev=>({...prev,[pro.profile_id]:value}))} onReview={status=>void review(pro.profile_id,status)}/ >)}{professionals.length===0&&<div className="rounded-2xl border border-dashed border-[#ccd7dc] bg-white px-5 py-12 text-center text-sm text-[#71808b]">Aucune fiche professionnelle n’a encore été envoyée.</div>}</section>}
   </div>;
 }
 
@@ -1229,8 +1305,6 @@ function ContactPage() {
 
   return <div className="page-enter bg-[#f7f9fc]">
     <section className="relative isolate h-[210px] overflow-hidden bg-[#eef5fc] sm:h-[225px]">
-      <div className="absolute inset-0 bg-cover bg-[position:65%_52%] opacity-90" style={{ backgroundImage: "url('/interface de mon site.png')" }}/>
-      <div className="absolute inset-0 bg-gradient-to-r from-white via-white/95 to-white/25"/>
       <div className="relative mx-auto flex h-full max-w-[1280px] items-start px-5 pt-8 sm:px-8 sm:pt-11">
         <div>
           <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-[#dbe9ff] px-3.5 py-2 text-[12px] font-extrabold text-[#0d5ebd]">
@@ -1251,9 +1325,9 @@ function ContactPage() {
             <div><h2 className="text-[20px] font-extrabold text-[#183451]">Nos coordonnées</h2><p className="mt-1 text-[13px] font-semibold text-[#697b8d]">Vous pouvez nous joindre par différents moyens.</p></div>
           </div>
           <div className="ml-1 space-y-5">
-            <a href="tel:+243971234567" className="group flex items-center gap-4">
+            <a href="tel:+243974839833" className="group flex items-center gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#0d5ebd] text-white shadow-[0_7px_18px_rgba(13,94,189,.18)]"><Phone size={21} fill="currentColor"/></div>
-              <div><div className="text-[14px] font-extrabold text-[#183451]">Téléphone</div><div className="text-[14px] font-bold text-[#24518a]">+243 97 123 4567</div><div className="mt-0.5 text-[12px] font-semibold text-[#7a8995]">Lun – Sam : 8h00 – 18h00</div></div>
+              <div><div className="text-[14px] font-extrabold text-[#183451]">Téléphone</div><div className="text-[14px] font-bold text-[#24518a]">+243 974 839 833</div><div className="mt-0.5 text-[12px] font-semibold text-[#7a8995]">Lun – Sam : 8h00 – 18h00</div></div>
             </a>
             <a href="mailto:contact@kazigoma.cd" className="group flex items-center gap-4">
               <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#27b7a3] text-white shadow-[0_7px_18px_rgba(39,183,163,.16)]"><Mail size={21}/></div>

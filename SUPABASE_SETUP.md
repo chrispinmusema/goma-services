@@ -21,11 +21,13 @@ des fiches professionnelles réellement enregistrées et validées.
 4. Dans le SQL Editor de Supabase, exécutez les scripts de
    `supabase/sql-editor/` un par un et dans cet ordre :
    `01_schema.sql`, `02_auth_and_helpers.sql`, `03_rls_policies.sql`,
-   `04_search_and_permissions.sql`, `05_seed_data.sql`, puis
-   `06_admin_accounts.sql`, `07_backfill_existing_profiles.sql`,
-   `08_admin_professional_details.sql`, `09_professional_media.sql`,
-   `10_professional_resubmission.sql` et
-   `11_admin_catalog_management.sql`. Enregistrez chaque snippet avec
+   `04_search_and_permissions.sql`, `05_seed_data.sql`, puis les scripts
+   `06_admin_accounts.sql` à `11_admin_catalog_management.sql`.
+   Exécutez aussi `14_public_professional_media_access.sql` pour les photos.
+   Pour activer la carte, exécutez `15_professional_location_sharing.sql`.
+   Les scripts `12_account_diagnostics.sql` et `13_assign_admin_by_email.sql`
+   sont des outils ponctuels : suivez leurs propres instructions et ne lancez
+   pas le script 13 sans remplacer son adresse e-mail. Enregistrez chaque snippet avec
    **Save** (ou `Ctrl+S`) avant de le lancer, puis attendez sa réussite avant
    de passer au suivant. Les scripts 06 à 11 sont nécessaires aux écrans de
    gestion des comptes, de validation, de photos et de catalogue.
@@ -33,9 +35,11 @@ des fiches professionnelles réellement enregistrées et validées.
    `admin_list_professionals()` pour éviter les conflits de type de retour.
    Continuez ensuite jusqu'au script 08, qui installe sa version détaillée
    utilisée par l'écran d'administration.
-   Pour Supabase CLI, appliquez les deux migrations dans
+   Pour Supabase CLI, appliquez les migrations dans
    `supabase/migrations/`, dans l'ordre des noms de fichiers. La seconde
-   migration ajoute les mêmes fonctions et politiques que les scripts 06 à 11.
+   migration de compte ajoute les mêmes fonctions et politiques que les scripts
+   06 à 11. Appliquez ensuite `202611300001_professional_location_sharing.sql`
+   pour activer les positions GPS partageables sur la carte.
    Si seule la migration initiale `202610260001_initial_schema.sql` a déjà
    été appliquée, appliquez la migration de mise à jour
    `202611120001_account_workflows.sql` ou exécutez les scripts SQL Editor
