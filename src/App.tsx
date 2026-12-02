@@ -111,9 +111,14 @@ function Shell({ children }: { children: ReactNode }) {
     </header>
     <main className="flex-1">{children}</main>
     {location !== '/connexion' && location !== '/inscription' && <footer className="mt-16 bg-[#183451] text-white">
-      <div className="mx-auto grid max-w-[1240px] gap-8 px-5 py-10 sm:grid-cols-[1fr_auto] sm:px-7">
-        <div><div className="font-serif text-xl font-extrabold">Kazi<span className="text-[#f0bf62]">Goma</span></div><p className="mt-2 max-w-md text-sm leading-6 text-[#cad5df]">Les compétences de Goma, à portée de main. Une mise en relation locale.</p></div>
-        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#d5dfe6]"><Link href="/">Trouver un pro</Link><Link href="/fonctionnement">Fonctionnement</Link><Link href="/contact">Contact</Link></div>
+      <div className="mx-auto max-w-[1240px] px-5 py-10 sm:px-7 sm:py-12">
+        <div className="grid gap-9 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
+          <div><div className="font-serif text-xl font-extrabold">Kazi<span className="text-[#f0bf62]">Goma</span></div><p className="mt-2 max-w-sm text-sm leading-6 text-[#cad5df]">Les compétences de Goma, à portée de main. KaziGoma aide les habitants à découvrir des professionnels locaux et les professionnels à présenter leur activité.</p><p className="mt-3 text-xs font-semibold text-[#f0bf62]">Une mise en relation locale, simple et transparente.</p></div>
+          <nav aria-label="Découvrir KaziGoma"><h2 className="text-sm font-extrabold text-white">Découvrir</h2><ul className="mt-3 space-y-2.5 text-sm text-[#d5dfe6]"><li><Link className="hover:text-white" href="/">Trouver un professionnel</Link></li><li><Link className="hover:text-white" href="/fonctionnement">Comment ça marche</Link></li><li><Link className="hover:text-white" href="/contact">Questions et assistance</Link></li></ul></nav>
+          <nav aria-label="Accès aux espaces"><h2 className="text-sm font-extrabold text-white">Votre espace</h2><ul className="mt-3 space-y-2.5 text-sm text-[#d5dfe6]"><li><Link className="hover:text-white" href="/espace/client">Espace client</Link></li><li><Link className="hover:text-white" href="/inscription?next=%2Fespace%2Fpro">Inscrire une activité</Link></li><li><Link className="hover:text-white" href="/connexion">Se connecter</Link></li></ul></nav>
+          <div><h2 className="text-sm font-extrabold text-white">Nous contacter</h2><ul className="mt-3 space-y-2.5 text-sm text-[#d5dfe6]"><li><a className="hover:text-white" href="tel:+243974839833">+243 974 839 833</a></li><li><a className="break-all hover:text-white" href="mailto:contact@kazigoma.cd">contact@kazigoma.cd</a></li><li>Goma, Nord-Kivu, RDC</li><li className="text-xs text-[#b8c8d5]">Lun – Sam : 8h00 – 18h00</li></ul></div>
+        </div>
+        <div className="mt-9 border-t border-white/15 pt-4 text-xs text-[#b8c8d5]">© {new Date().getFullYear()} KaziGoma · Tous droits réservés.</div>
       </div>
     </footer>}
     <SiteChatbot />
