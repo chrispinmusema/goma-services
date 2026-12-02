@@ -89,12 +89,40 @@ export function SiteChatbot() {
     { role: 'assistant', text: 'Bonjour ! Que souhaitez-vous savoir sur KaziGoma ?' },
   ]);
   const [busy, setBusy] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
   const responseTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (open) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    if (open && messagesRef.current) {
+      messagesRef.current.scrollTo({ top: messagesRef.current.scrollHeight, behavior: 'smooth' });
+    }
   }, [messages, open]);
+
+  useEffect(() => {
+    if (!open || !window.matchMedia('(max-width: 639px)').matches) return;
+
+    const scrollY = window.scrollY;
+    const body = document.body;
+    const previousStyles = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+      overflow: body.style.overflow,
+    };
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+    body.style.overflow = 'hidden';
+
+    return () => {
+      Object.assign(body.style, previousStyles);
+      window.scrollTo(0, scrollY);
+    };
+  }, [open]);
 
   const sendMessage = (value: string) => {
     const question = value.trim();
@@ -134,10 +162,9 @@ export function SiteChatbot() {
           <button type="button" onClick={() => setOpen(false)} aria-label="Fermer l’assistant" className="shrink-0 rounded-lg p-1 text-white/80 hover:bg-white/10 hover:text-white"><X size={16}/></button>
         </div>
       </header>
-      <div aria-live="polite" className="flex-1 space-y-3 overflow-y-auto bg-[#f7f9fa] p-4">
+      <div ref={messagesRef} aria-live="polite" className="flex-1 space-y-3 overflow-y-auto overscroll-contain bg-[#f7f9fa] p-4">
         {messages.map((message, index) => <div key={`${index}-${message.role}`} className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}><p className={`max-w-[88%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-5 ${message.role === 'user' ? 'rounded-br-md bg-[#0d5ebd] text-white' : 'rounded-bl-md border border-[#e4eaed] bg-white text-[#354b60]'}`}>{message.text}</p></div>)}
         {busy && <p className="text-xs text-[#71808b]">L’assistant prépare une réponse…</p>}
-        <div ref={endRef}/>
       </div>
       {messages.length === 1 && <div className="grid grid-cols-1 gap-1 border-t border-[#edf0f1] bg-white px-2 py-1">{suggestions.map(suggestion => <button key={suggestion} type="button" onClick={() => void sendMessage(suggestion)} className="min-h-7 w-full rounded-full border border-[#dce6ed] px-3 py-1 text-left text-[10px] font-semibold text-[#31516d] hover:border-[#0d5ebd] hover:bg-[#f4f8fc]">{suggestion}</button>)}</div>}
       <p className="bg-white px-3 pt-2 text-[10px] text-[#87939b]">Assistant automatique · questions sur KaziGoma uniquement.</p>

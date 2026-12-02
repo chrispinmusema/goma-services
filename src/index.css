@@ -368,16 +368,18 @@ body {
 
 /* Home hero */
 .home-hero-photo {
-  position: relative;
+  position: absolute;
+  inset-block: 0;
+  right: 0;
   overflow: hidden;
-  background-position: center;
+  background-position: 68% center;
   background-repeat: no-repeat;
   background-size: cover;
   box-shadow: 0 16px 28px rgba(13, 94, 189, 0.12);
 }
 
 .home-hero-photo > span {
-  background-image: linear-gradient(to left, transparent 10%, rgba(239, 245, 255, .35) 58%, #eff5ff 100%);
+  background-image: linear-gradient(to left, transparent 0%, rgba(239, 245, 255, .2) 44%, rgba(239, 245, 255, .78) 74%, #eff5ff 100%);
 }
 
 @media (min-width: 640px) {
@@ -389,7 +391,7 @@ body {
 @media (min-width: 1024px) {
   .home-hero-photo {
     position: absolute;
-    background-position: right center;
+    background-position: 68% center;
     background-size: cover;
     box-shadow: none;
   }
