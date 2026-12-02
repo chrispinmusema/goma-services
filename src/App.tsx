@@ -6,7 +6,7 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDown, Clock3, Compass, Grid2X2, Hammer, Heart, House, Headphones, Info, Laptop, Link2, LogOut, Mail, MapPin, Menu, Navigation, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDown, Clock3, Compass, Eye, EyeOff, Grid2X2, Hammer, Heart, House, Headphones, Info, Laptop, Link2, LogOut, Mail, MapPin, Menu, Navigation, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
 import { neighborhoods } from './lib/neighborhoods';
 import { supabase } from './lib/supabase';
 import { SiteChatbot } from './components/site-chatbot';
@@ -612,7 +612,7 @@ function AuthCallbackPage() {
 function AuthPage() {
   const [location, setLocation] = useLocation();
   const signup=location.split('?')[0]==='/inscription';
-  const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [name,setName]=useState('');
+  const [email,setEmail]=useState(''); const [password,setPassword]=useState(''); const [passwordVisible,setPasswordVisible]=useState(false); const [name,setName]=useState('');
   const [role,setRole]=useState<'client'|'professional'>('client'); const [message,setMessage]=useState('');
   const [sessionProfileError,setSessionProfileError]=useState(''); const [sessionEmail,setSessionEmail]=useState('');
   const [canResendConfirmation,setCanResendConfirmation]=useState(false);
@@ -684,8 +684,8 @@ function AuthPage() {
   return <div className="mx-auto flex min-h-[calc(100dvh-48px)] max-w-[520px] items-center justify-center px-5 py-10 sm:px-7 xl:min-h-[calc(100dvh-60px)]">
     <form onSubmit={submit} className="w-full rounded-2xl border border-[#e0e6e8] bg-white p-6 shadow-[0_16px_40px_rgba(24,52,81,0.08)] sm:p-8"><div className="mb-5"><div className="text-[10px] font-extrabold uppercase tracking-[.15em] text-[#a57934]">{signup?'Créer un compte':'Connexion'}</div><h1 className="mt-1 font-serif text-2xl font-extrabold text-[#183451]">{signup?'Rejoindre KaziGoma':'Accéder à mon compte'}</h1></div>
       {signup&&<><label className="mb-4 block text-xs font-bold text-[#506273]">Nom complet<input autoComplete="name" value={name} onChange={e=>setName(e.target.value)} maxLength={100} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" required/></label><label className="mb-4 block text-xs font-bold text-[#506273]">Je suis<select value={role} onChange={e=>setRole(e.target.value as 'client'|'professional')} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] bg-white px-3 py-3 text-sm font-normal"><option value="client">Un client</option><option value="professional">Un professionnel</option></select></label></>}
-      <label className="mb-4 block text-xs font-bold text-[#506273]">Adresse e-mail<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="vous@exemple.cd" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" required/></label>
-      <label className="mb-4 block text-xs font-bold text-[#506273]">Mot de passe<input type="password" autoComplete={signup?'new-password':'current-password'} minLength={6} value={password} onChange={e=>setPassword(e.target.value)} placeholder="6 caractères minimum" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" required/></label>
+      <label className="mb-4 block text-xs font-bold text-[#506273]">Adresse e-mail<input type="email" autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="vous@exemple.com" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-3 text-sm font-normal" required/></label>
+      <label className="mb-4 block text-xs font-bold text-[#506273]">Mot de passe<div className="relative mt-1.5"><input type={passwordVisible?'text':'password'} autoComplete={signup?'new-password':'current-password'} minLength={6} value={password} onChange={e=>setPassword(e.target.value)} placeholder="6 caractères minimum" className="w-full rounded-lg border border-[#dfe5e8] px-3 py-3 pr-11 text-sm font-normal" required/><button type="button" onClick={()=>setPasswordVisible(visible=>!visible)} aria-label={passwordVisible?'Masquer le mot de passe':'Afficher le mot de passe'} aria-pressed={passwordVisible} className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-r-lg text-[#60738d] hover:text-[#0d5ebd] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0d5ebd]">{passwordVisible?<EyeOff size={18}/>:<Eye size={18}/>}</button></div></label>
       {message&&<p role="status" className="mb-3 rounded-lg bg-[#f3f6f7] p-3 text-xs leading-5 text-[#526575]">{message}</p>}
       {canResendConfirmation&&<button type="button" disabled={busy} onClick={()=>void resendConfirmation()} className="mb-2 w-full rounded-lg border border-[#dfe5e8] bg-white py-2.5 text-xs font-bold text-[#405268] disabled:opacity-60">Renvoyer le courriel de confirmation</button>}
       <button disabled={busy} className="mt-2 w-full rounded-lg bg-[#183451] py-3 text-sm font-bold text-white disabled:opacity-60" data-testid="button-auth">{busy?'Patientez…':signup?'Créer mon compte':'Se connecter'}</button>
