@@ -14,6 +14,7 @@ export type MapProfessional = {
 type Props = {
   professionals: MapProfessional[];
   clientLocation?: { latitude: number; longitude: number } | null;
+  className?: string;
 };
 
 const GOMA: L.LatLngExpression = [-1.67, 29.222];
@@ -37,14 +38,15 @@ function professionalPin(name: string) {
   });
 }
 
-export function ProfessionalMap({ professionals, clientLocation }: Props) {
+export function ProfessionalMap({ professionals, clientLocation, className }: Props) {
   const elementRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const markersRef = useRef<L.LayerGroup | null>(null);
 
   useEffect(() => {
     if (!elementRef.current || mapRef.current) return;
-    const map = L.map(elementRef.current, { scrollWheelZoom: false }).setView(GOMA, 13);
+    const map = L.map(elementRef.current, { scrollWheelZoom: false, zoomControl: false }).setView(GOMA, 13);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
@@ -108,5 +110,5 @@ export function ProfessionalMap({ professionals, clientLocation }: Props) {
     window.setTimeout(() => map.invalidateSize(), 50);
   }, [professionals, clientLocation]);
 
-  return <div ref={elementRef} className="h-[420px] w-full rounded-2xl" role="application" aria-label="Carte des professionnels qui partagent leur emplacement" />;
+  return <div ref={elementRef} className={className ?? 'h-[420px] w-full rounded-2xl'} role="application" aria-label="Carte des professionnels qui partagent leur emplacement" />;
 }

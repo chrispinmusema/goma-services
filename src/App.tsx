@@ -6,10 +6,12 @@ import { Toaster } from '@/components/ui/toaster';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import NotFound from '@/pages/not-found';
 import { Link, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
-import { ArrowLeft, ArrowRight, BadgeCheck, Bookmark, CarFront, Check, ChevronDown, Clock3, Compass, Eye, EyeOff, Grid2X2, Hammer, Heart, House, Headphones, Info, Laptop, Link2, LogOut, Mail, MapPin, Menu, Navigation, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BadgeCheck, Bell, Bookmark, BriefcaseBusiness, CalendarDays, CarFront, Check, CheckCircle2, ChevronDown, Clock3, Compass, Eye, EyeOff, Grid2X2, Hammer, Heart, House, Headphones, Info, Laptop, Link2, LogOut, Mail, MapPin, Menu, MessageSquare, Navigation, Pencil, Phone, Plus, Search, Send, ShieldCheck, SlidersHorizontal, Smartphone, Star, Trash2, UserRound, Wrench, X, Zap } from 'lucide-react';
 import { neighborhoods } from './lib/neighborhoods';
 import { supabase } from './lib/supabase';
 import { SiteChatbot } from './components/site-chatbot';
+import { MessagesPage } from './components/messages-page';
+import { AccountWorkspaceSkeleton, AdminPanelSkeleton, MapSkeleton, ProfessionalCardsSkeleton, ProfessionalProfileSkeleton } from './components/loading-skeletons';
 import type { MapProfessional } from './components/professional-map';
 const ProfessionalMap = lazy(() => import('./components/professional-map').then(module => ({ default: module.ProfessionalMap })));
 
@@ -24,6 +26,8 @@ function Router() {
   const [location] = useLocation();
   return <ErrorBoundary resetKey={location}><Shell><Switch>
     <Route path="/" component={HomePage} />
+    <Route path="/carte" component={ProfessionalMapPage} />
+    <Route path="/messages" component={MessagesPage} />
     <Route path="/professionnels/:id" component={ProfessionalPage} />
     <Route path="/connexion" component={AuthPage} />
     <Route path="/inscription" component={AuthPage} />
@@ -40,37 +44,64 @@ function Router() {
 function Shell({ children }: { children: ReactNode }) {
   const [menu, setMenu] = useState(false);
   const [location, setLocation] = useLocation();
-  const [account, setAccount] = useState<{ id: string; email: string; name: string; role: string } | null>(null);
+  const [account, setAccount] = useState<{ id: string; email: string; name: string; role: string; avatarPath: string | null } | null>(null);
+  const [professionalNotifications, setProfessionalNotifications] = useState(0);
   const mobileNavLinks = [...navLinks, [account?.role === 'professional' ? '/espace/pro' : account?.role === 'admin' ? '/admin' : '/espace/client', 'Mon espace'], ...(!account ? [['/connexion', 'Connexion'], ['/inscription', 'Inscrire mon activité']] : [])];
   useEffect(() => {
     if (!supabase) return;
     let active = true;
     const loadAccount = async (user: { id: string; email?: string; user_metadata?: Record<string, unknown> } | null) => {
-      if (!user) { if (active) setAccount(null); return; }
+      if (!user) { if (active) { setAccount(null); setProfessionalNotifications(0); } return; }
       let profile: { display_name: string; role: string };
       try { profile = await ensureAccountProfile(user); }
       catch { if (active) setAccount(null); return; }
       if (!active) return;
+      let avatarPath: string | null = null;
+      if (profile.role === 'professional') {
+        const [{ data: professional }, { count }] = await Promise.all([
+          supabase!.from('professionals').select('avatar_path').eq('profile_id', user.id).maybeSingle(),
+          supabase!.from('service_messages').select('id', { count: 'exact', head: true }).neq('sender_id', user.id).is('read_at', null),
+        ]);
+        if (!active) return;
+        avatarPath = professional?.avatar_path ?? null;
+        setProfessionalNotifications(count ?? 0);
+      } else {
+        setProfessionalNotifications(0);
+      }
       setAccount({
         id: user.id,
         email: user.email ?? '',
         name: profile.display_name || user.email || 'Mon compte',
         role: profile.role,
+        avatarPath,
       });
     };
     void supabase.auth.getUser().then(({ data }) => loadAccount(data.user));
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const user = session?.user ?? null;
-      if (!user) { setAccount(null); return; }
+      if (!user) { setAccount(null); setProfessionalNotifications(0); return; }
       window.setTimeout(() => { void loadAccount(user); }, 0);
     });
     return () => { active = false; subscription.unsubscribe(); };
   }, []);
+  useEffect(() => {
+    if (!supabase || account?.role !== 'professional') return;
+    let active = true;
+    const refreshNotifications = async () => {
+      const { count } = await supabase!.from('service_messages').select('id', { count: 'exact', head: true }).neq('sender_id', account.id).is('read_at', null);
+      if (active) setProfessionalNotifications(count ?? 0);
+    };
+    const interval = window.setInterval(() => { void refreshNotifications(); }, 60000);
+    window.addEventListener('focus', refreshNotifications);
+    window.addEventListener('kazigoma-messages-updated', refreshNotifications);
+    return () => { active = false; window.clearInterval(interval); window.removeEventListener('focus', refreshNotifications); window.removeEventListener('kazigoma-messages-updated', refreshNotifications); };
+  }, [account?.id, account?.role]);
   const signOut = async () => {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
     if (error) return;
     setAccount(null);
+    setProfessionalNotifications(0);
     setMenu(false);
     setLocation('/');
   };
@@ -86,10 +117,13 @@ function Shell({ children }: { children: ReactNode }) {
           {navLinks.map(([href,label]) => <Link key={href} href={href} className={href === '/' ? 'pb-2 text-[12px] font-extrabold text-[#174572] transition-colors hover:text-[#0d5ebd]' : 'px-3 pb-2 pt-1 text-[12px] font-semibold text-[#24415e] transition-colors hover:text-[#0d5ebd]'}>{label}</Link>)}
         </nav>
         <div className="hidden items-center justify-self-end gap-2.5 xl:flex">
-          {account ? <><Link href={account.role === 'professional' ? '/espace/pro' : account.role === 'admin' ? '/admin' : '/espace/client'} className="flex max-w-[220px] items-center gap-2 rounded-full border border-[#dbe9ff] bg-white px-3.5 py-2 text-left shadow-sm hover:bg-[#f7fbff]"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eaf2fb] text-[#0d5ebd]"><UserRound size={15}/></span><span className="min-w-0"><span className="block truncate text-[11px] font-extrabold text-[#183451]">{account.name}</span><span className="block text-[10px] font-semibold text-[#0d5ebd]">Compte {roleLabel}</span></span></Link><button onClick={signOut} className="inline-flex items-center gap-2 rounded-full border border-[#e2e8ed] bg-white px-3.5 py-2.5 text-[11px] font-bold text-[#405268] transition hover:bg-[#f4f7f9]"><LogOut size={14}/>Se déconnecter</button></> : <><Link href="/connexion" className="inline-flex items-center gap-2 rounded-full border border-[#dbe9ff] bg-white px-4 py-2.5 text-[12px] font-bold text-[#11487f] shadow-[0_1px_0_rgba(13,94,189,0.08),0_3px_12px_rgba(13,94,189,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#f7fbff] hover:shadow-[0_1px_0_rgba(13,94,189,0.08),0_6px_18px_rgba(13,94,189,0.1)]"><Link2 size={15} className="text-[#0d5ebd]"/>Se connecter</Link>
+          {account ? account.role === 'professional' ? <><Link href="/messages" className="inline-flex items-center gap-2 rounded-full px-3 py-2.5 text-[12px] font-bold text-[#183451] hover:bg-[#edf4fc]"><MessageSquare size={16}/>Messages</Link><Link href="/messages" aria-label={`Notifications : ${professionalNotifications} messages non lus`} title="Notifications de messages" className="relative flex h-10 w-10 items-center justify-center rounded-full text-[#183451] hover:bg-[#edf4fc]"><Bell size={18}/>{professionalNotifications>0&&<span className="absolute right-0.5 top-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-[#e34851] px-1 text-[10px] font-extrabold leading-none text-white">{professionalNotifications>9?'9+':professionalNotifications}</span>}</Link><Link href="/espace/pro" aria-label={`Profil de ${account.name}`} title={account.name} className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-[#eaf2fb] text-[#0d5ebd] shadow-[0_2px_10px_rgba(24,52,81,.18)] ring-1 ring-[#dbe9ff]">{account.avatarPath?<img src={professionalMediaUrl(account.avatarPath)} alt="" className="h-full w-full object-cover"/>:<UserRound size={18}/>}</Link><button onClick={signOut} aria-label="Se déconnecter" title="Se déconnecter" className="flex h-10 w-10 items-center justify-center rounded-full text-[#536a7c] hover:bg-[#edf4fc]"><LogOut size={16}/></button></> : <><Link href={account.role === 'admin' ? '/admin' : '/espace/client'} className="flex max-w-[220px] items-center gap-2 rounded-full border border-[#dbe9ff] bg-white px-3.5 py-2 text-left shadow-sm hover:bg-[#f7fbff]"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eaf2fb] text-[#0d5ebd]"><UserRound size={15}/></span><span className="min-w-0"><span className="block truncate text-[11px] font-extrabold text-[#183451]">{account.name}</span><span className="block text-[10px] font-semibold text-[#0d5ebd]">Compte {roleLabel}</span></span></Link><button onClick={signOut} className="inline-flex items-center gap-2 rounded-full border border-[#e2e8ed] bg-white px-3.5 py-2.5 text-[11px] font-bold text-[#405268] transition hover:bg-[#f4f7f9]"><LogOut size={14}/>Se déconnecter</button></> : <><Link href="/connexion" className="inline-flex items-center gap-2 rounded-full border border-[#dbe9ff] bg-white px-4 py-2.5 text-[12px] font-bold text-[#11487f] shadow-[0_1px_0_rgba(13,94,189,0.08),0_3px_12px_rgba(13,94,189,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#f7fbff] hover:shadow-[0_1px_0_rgba(13,94,189,0.08),0_6px_18px_rgba(13,94,189,0.1)]"><Link2 size={15} className="text-[#0d5ebd]"/>Se connecter</Link>
           <Link href="/inscription" className="inline-flex items-center gap-2.5 rounded-full bg-[#0d5ebd] px-4 py-2.5 text-[12px] font-extrabold text-white shadow-[0_8px_18px_rgba(13,94,189,0.2)] ring-1 ring-[#0d5ebd]/15 transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0b4fa7] hover:shadow-[0_10px_22px_rgba(13,94,189,0.25)]"><UserRound size={15} className="text-white"/>Créer un compte</Link></>}
         </div>
-        <button className="inline-flex h-10 w-10 items-center justify-center justify-self-end rounded-xl text-[#24415e] transition-colors hover:bg-[#edf4fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f3b52f] xl:hidden" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Ouvrir le menu'} aria-expanded={menu} aria-controls="mobile-navigation" data-testid="button-mobile-menu">{menu ? <X size={19}/> : <Menu size={19}/>}</button>
+        <div className="flex items-center gap-1 justify-self-end xl:hidden">
+          {account?.role==='professional'&&<><Link href="/messages" aria-label="Messages" title="Messages" className="flex h-9 w-9 items-center justify-center rounded-full text-[#183451] hover:bg-[#edf4fc]"><MessageSquare size={17}/></Link><Link href="/messages" aria-label={`Notifications : ${professionalNotifications} messages non lus`} title="Notifications" className="relative flex h-9 w-9 items-center justify-center rounded-full text-[#183451] hover:bg-[#edf4fc]"><Bell size={18}/>{professionalNotifications>0&&<span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#e34851] px-1 text-[9px] font-extrabold text-white">{professionalNotifications>9?'9+':professionalNotifications}</span>}</Link><Link href="/espace/pro" aria-label={`Profil de ${account.name}`} className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-[#dbe5f1] bg-[#eaf2fb] text-[#0d5ebd]">{account.avatarPath?<img src={professionalMediaUrl(account.avatarPath)} alt="" className="h-full w-full object-cover"/>:<UserRound size={17}/>}</Link></>}
+          <button className="inline-flex h-10 w-10 items-center justify-center rounded-xl text-[#24415e] transition-colors hover:bg-[#edf4fc] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f3b52f]" onClick={() => setMenu(!menu)} aria-label={menu ? 'Fermer le menu' : 'Ouvrir le menu'} aria-expanded={menu} aria-controls="mobile-navigation" data-testid="button-mobile-menu">{menu ? <X size={19}/> : <Menu size={19}/>}</button>
+        </div>
       </div>
       {menu && <div id="mobile-navigation" className="border-t border-[#e0e6e9] bg-[#fbfcfc] px-4 py-4 shadow-[0_12px_24px_rgba(16,56,94,0.12)] sm:px-6 xl:hidden">
         <nav aria-label="Navigation mobile" className="mx-auto max-w-[1690px]">
@@ -104,7 +138,8 @@ function Shell({ children }: { children: ReactNode }) {
           </div>
           <div className="mt-3 grid gap-2 border-t border-[#e7ecee] pt-3">
             {mobileNavLinks.slice(navLinks.length).map(([href, label]) => <Link onClick={() => setMenu(false)} key={href} href={href} aria-current={location === href ? 'page' : undefined} className={href === '/inscription' ? 'flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#10385e] px-4 text-sm font-bold text-white transition-colors hover:bg-[#1b4c78] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f3b52f]' : `flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f3b52f] ${location === href ? 'bg-[#edf4fc] text-[#174572]' : 'text-[#405268] hover:bg-[#f1f5f7] hover:text-[#174572]'}`}>{label}</Link>)}
-            {account && <div className="rounded-xl border border-[#dbe9ff] bg-[#f7fbff] px-4 py-3"><div className="flex items-center gap-2 text-xs font-extrabold text-[#183451]"><UserRound size={15} className="text-[#0d5ebd]"/>{account.name}</div><div className="mt-1 text-[11px] font-semibold text-[#0d5ebd]">Compte {roleLabel}{account.email ? ` · ${account.email}` : ''}</div><button onClick={signOut} className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#dfe5e8] bg-white text-sm font-bold text-[#405268]"><LogOut size={15}/>Se déconnecter</button></div>}
+            {account?.role==='professional'&&<div className="grid grid-cols-2 gap-2"><Link onClick={()=>setMenu(false)} href="/messages" className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#dbe5f1] bg-white text-xs font-bold text-[#183451]"><MessageSquare size={15}/>Messages</Link><Link onClick={()=>setMenu(false)} href="/messages" className="relative flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#dbe5f1] bg-white text-xs font-bold text-[#183451]"><Bell size={15}/>Notifications{professionalNotifications>0&&<span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#e34851] px-1 text-[10px] font-extrabold text-white">{professionalNotifications>9?'9+':professionalNotifications}</span>}</Link></div>}
+            {account && <div className="rounded-xl border border-[#dbe9ff] bg-[#f7fbff] px-4 py-3"><Link href={account.role==='professional'?'/espace/pro':account.role==='admin'?'/admin':'/espace/client'} onClick={()=>setMenu(false)} className="flex items-center gap-2 text-xs font-extrabold text-[#183451]">{account.avatarPath?<img src={professionalMediaUrl(account.avatarPath)} alt="" className="h-8 w-8 rounded-full object-cover"/>:<span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#eaf2fb] text-[#0d5ebd]"><UserRound size={15}/></span>}{account.name}</Link><div className="mt-1 text-[11px] font-semibold text-[#0d5ebd]">Compte {roleLabel}{account.email ? ` · ${account.email}` : ''}</div><button onClick={signOut} className="mt-3 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-[#dfe5e8] bg-white text-sm font-bold text-[#405268]"><LogOut size={15}/>Se déconnecter</button></div>}
           </div>
         </nav>
       </div>}
@@ -153,6 +188,79 @@ function HomePage() {
   return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Configuration requise" title="Le catalogue est momentanément indisponible" text="Le catalogue est momentanément indisponible. Réessayez dans quelques instants."/><div className="rounded-xl border border-[#ead9b7] bg-[#fff9ee] p-4 text-sm leading-6 text-[#735b35]">Le service est temporairement indisponible. Réessayez un peu plus tard.</div><Link href="/connexion" className="mt-5 inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Connexion</Link></div>;
 }
 
+function ProfessionalMapPage() {
+  const [, setLocation] = useLocation();
+  const [professionals, setProfessionals] = useState<MapProfessional[]>([]);
+  const [clientLocation, setClientLocation] = useState<{latitude:number;longitude:number} | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [locationMessage, setLocationMessage] = useState('');
+  const requestedIds = new URLSearchParams(window.location.search).get('ids');
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!supabase) {
+      setError('La carte est momentanément indisponible. Réessayez plus tard.');
+      setLoading(false);
+      return () => { active = false; };
+    }
+    void supabase.rpc('public_professional_map').then(({data,error: queryError}) => {
+      if (!active) return;
+      if (queryError) setError('Impossible de charger les positions. Vérifiez votre connexion puis réessayez.');
+      else setProfessionals((data ?? []) as MapProfessional[]);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const visibleProfessionals = requestedIds === null
+    ? professionals
+    : professionals.filter(pro => requestedIds.split(',').includes(pro.profile_id));
+
+  const locateMe = () => {
+    if (!navigator.geolocation) {
+      setLocationMessage('La géolocalisation n’est pas disponible sur cet appareil.');
+      return;
+    }
+    setLocationMessage('Recherche de votre position…');
+    navigator.geolocation.getCurrentPosition(
+      position => {
+        setClientLocation({latitude:position.coords.latitude,longitude:position.coords.longitude});
+        setLocationMessage('Votre position est affichée sur la carte.');
+      },
+      () => setLocationMessage('Position inaccessible. Autorisez la localisation dans votre navigateur et réessayez.'),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+    );
+  };
+
+  return <section className="fixed inset-0 z-[60] overflow-hidden bg-[#eaf0f3]" aria-label="Carte des professionnels">
+    <div className="absolute inset-0">
+      <Suspense fallback={<MapSkeleton/>}>
+        <ProfessionalMap professionals={visibleProfessionals} clientLocation={clientLocation} className="h-full w-full"/>
+      </Suspense>
+    </div>
+    <header className="pointer-events-none absolute inset-x-0 top-0 z-[500] flex items-start justify-between gap-3 p-3 pt-[max(env(safe-area-inset-top),12px)] sm:p-5">
+      <div className="pointer-events-auto flex min-w-0 items-center gap-3 rounded-2xl border border-white/80 bg-white/95 p-2.5 pr-4 shadow-[0_8px_30px_rgba(24,52,81,.16)] backdrop-blur sm:p-3 sm:pr-5">
+        <button type="button" onClick={()=>setLocation('/#results')} aria-label="Retour aux résultats" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#edf4fc] text-[#174572] hover:bg-[#dceafb]"><ArrowLeft size={19}/></button>
+        <div className="min-w-0"><h1 className="truncate text-sm font-extrabold text-[#183451] sm:text-base">Carte des professionnels</h1>{loading?<div className="mt-1.5 h-3 w-32 animate-pulse rounded bg-[#e1eaf4]"/>:<p className="mt-0.5 text-[11px] text-[#637789]">{`${visibleProfessionals.length} position${visibleProfessionals.length===1?'':'s'} partagée${visibleProfessionals.length===1?'':'s'}`}</p>}</div>
+      </div>
+      <button type="button" onClick={locateMe} aria-label="Me localiser" className="pointer-events-auto flex h-11 shrink-0 items-center gap-2 rounded-2xl bg-[#0d5ebd] px-3.5 text-xs font-bold text-white shadow-[0_8px_25px_rgba(13,94,189,.3)] hover:bg-[#0b4fa5] sm:px-4 sm:text-sm"><Navigation size={16}/><span className="hidden sm:inline">Me localiser</span></button>
+    </header>
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[500] flex items-end justify-between gap-3 p-3 pb-[max(env(safe-area-inset-bottom),12px)] sm:p-5">
+      <div className="pointer-events-auto max-w-[min(440px,75vw)] rounded-2xl border border-white/80 bg-white/95 p-3 shadow-[0_8px_30px_rgba(24,52,81,.14)] backdrop-blur">
+        {error ? <p role="alert" className="text-xs leading-5 text-[#9f5145]">{error}</p> : loading ? <div className="space-y-2"><div className="h-3 w-36 animate-pulse rounded bg-[#e1eaf4]"/><div className="h-3 w-28 animate-pulse rounded bg-[#e1eaf4]"/></div> : visibleProfessionals.length === 0 ? <p className="text-xs leading-5 text-[#526575]">Aucun professionnel de ces résultats n’a partagé sa position exacte. Revenez aux résultats pour choisir d’autres professionnels.</p> : <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[11px] font-semibold text-[#526575]"><span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-[#0d5ebd]"/>Professionnel</span><span className="inline-flex items-center gap-2"><i className="h-2.5 w-2.5 rounded-full bg-[#16a05b]"/>Votre position</span><span className="text-[#87939b]">© OpenStreetMap</span></div>}
+        {locationMessage&&<p role="status" className="mt-2 text-[11px] leading-4 text-[#526575]">{locationMessage}</p>}
+      </div>
+    </div>
+  </section>;
+}
+
 function LiveHomePage() {
   const [, setLocation] = useLocation();
   const [term, setTerm] = useState('');
@@ -168,9 +276,7 @@ function LiveHomePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionMessage, setActionMessage] = useState('');
-  const [mapOpen, setMapOpen] = useState(false);
   const [mapProfessionals, setMapProfessionals] = useState<PublicMapRecord[]>([]);
-  const [mapError, setMapError] = useState('');
   const [clientLocation, setClientLocation] = useState<{latitude:number;longitude:number} | null>(null);
   const [locationMessage, setLocationMessage] = useState('');
 
@@ -179,8 +285,7 @@ function LiveHomePage() {
     let active = true;
     void supabase.rpc('public_professional_map').then(({data,error}) => {
       if (!active) return;
-      if (error) setMapError('La carte est temporairement indisponible. Réessayez un peu plus tard.');
-      else setMapProfessionals((data ?? []) as PublicMapRecord[]);
+      if (!error) setMapProfessionals((data ?? []) as PublicMapRecord[]);
     });
     return () => { active = false; };
   }, []);
@@ -309,11 +414,10 @@ function LiveHomePage() {
           <ChevronDown size={17} aria-hidden="true" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-[#71808b]"/>
         </label>
       </section>
-      <section id="results" className="pb-10"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-2xl font-extrabold text-[#183451]">Professionnels vérifiés</h2><p className="mt-1 text-xs text-[#778591]">Les fiches vérifiées apparaissent ici. La carte montre uniquement les professionnels qui ont choisi de partager leur position exacte.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-bold text-[#174572]">{results.length} résultat{results.length===1?'':'s'}</span><button type="button" onClick={()=>setMapOpen(open=>!open)} className="inline-flex items-center gap-2 rounded-full bg-[#183451] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#244d73]"><MapPin size={15}/>{mapOpen?'Masquer la carte':'Voir sur la carte'}</button></div></div>
-        {mapOpen&&<div className="mb-5 overflow-hidden rounded-2xl border border-[#dce5eb] bg-white p-3 shadow-sm sm:p-4"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-extrabold text-[#183451]">Carte des professionnels près de vous</h3><p className="mt-1 text-xs text-[#71808b]">Cliquez sur un repère pour ouvrir le profil. Les repères exacts sont affichés avec l’accord du professionnel.</p></div><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-[11px] font-bold text-[#174572]">{visibleMapProfessionals.length} position{visibleMapProfessionals.length===1?'':'s'} partagée{visibleMapProfessionals.length===1?'':'s'}</span></div><Suspense fallback={<div className="flex h-[420px] items-center justify-center rounded-2xl bg-[#f1f5f7] text-sm text-[#647384]">Chargement de la carte…</div>}><ProfessionalMap professionals={visibleMapProfessionals} clientLocation={clientLocation}/></Suspense><div className="mt-3 flex flex-wrap gap-4 text-[11px] text-[#647384]"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#0d5ebd]"/>Professionnel</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-full bg-[#16a05b]"/>Votre position</span><span>Carte &copy; OpenStreetMap</span></div>{visibleMapProfessionals.length===0&&<p className="mt-3 rounded-lg bg-[#f4f7f9] p-3 text-xs leading-5 text-[#657785]">Aucun professionnel de ces résultats n’a encore publié sa position exacte. Les quartiers restent visibles sur les fiches.</p>}{mapError&&<p role="status" className="mt-3 rounded-lg bg-[#fff9ee] p-3 text-xs leading-5 text-[#735b35]">{mapError}</p>}</div>}
+      <section id="results" className="pb-10"><div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h2 className="font-serif text-2xl font-extrabold text-[#183451]">Professionnels vérifiés</h2><p className="mt-1 text-xs text-[#778591]">Les fiches vérifiées apparaissent ici. La carte montre uniquement les professionnels qui ont choisi de partager leur position exacte.</p></div><div className="flex items-center gap-2"><span className="rounded-full bg-[#edf4fc] px-3 py-1.5 text-xs font-bold text-[#174572]">{results.length} résultat{results.length===1?'':'s'}</span><button type="button" onClick={()=>setLocation(`/carte?ids=${encodeURIComponent(visibleMapProfessionals.map(pro=>pro.profile_id).join(','))}`)} className="inline-flex items-center gap-2 rounded-full bg-[#183451] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#244d73]"><MapPin size={15}/>Voir sur la carte</button></div></div>
         {actionMessage&&<p role="status" className="mb-4 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{actionMessage}</p>}
         {error&&<p role="alert" className="mb-4 rounded-lg border border-[#f0d8d4] bg-[#fff8f6] p-3 text-sm text-[#9f5145]">Impossible de charger les profils. {error}</p>}
-        {loading?<div className="rounded-2xl border border-[#e0e6e8] bg-white p-10 text-center text-sm text-[#647384]">Recherche des professionnels…</div>:results.length===0?<div className="rounded-2xl border border-dashed border-[#cbd5da] bg-white px-5 py-14 text-center"><Search size={22} className="mx-auto text-[#35546d]"/><h3 className="mt-4 font-serif text-lg font-bold text-[#183451]">Aucun profil vérifié pour ces critères</h3><p className="mx-auto mt-1 max-w-md text-sm text-[#74818b]">Les comptes professionnels apparaîtront ici après l’envoi d’une fiche et sa validation par l’administration.</p><Link href="/inscription" className="mt-4 inline-flex rounded-lg bg-[#183451] px-4 py-2.5 text-xs font-bold text-white">Inscrire une activité</Link></div>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{results.map(pro=><article key={pro.profile_id} className="relative rounded-2xl border border-[#e4ebf3] bg-white p-5 shadow-[0_5px_16px_rgba(24,52,81,0.07)]"><div className="flex items-start gap-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eaf2fb] text-sm font-extrabold text-[#174572]">{mediaByProfessional[pro.profile_id]?.avatar_path?<img src={professionalMediaUrl(mediaByProfessional[pro.profile_id].avatar_path)} alt={`Photo de ${pro.display_name}`} className="h-full w-full object-cover"/>:pro.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><div className="min-w-0 flex-1"><h3 className="truncate text-base font-extrabold text-[#102448]">{pro.display_name}</h3><p className="mt-1 text-xs font-semibold text-[#a57934]">{pro.category_name}</p><p className="mt-1 flex items-center gap-1 text-xs text-[#60738d]"><MapPin size={13}/>{pro.neighborhood || 'Goma'}</p></div><button onClick={()=>void toggleFavorite(pro.profile_id)} aria-label={favoriteIds.includes(pro.profile_id)?'Retirer des favoris':'Ajouter aux favoris'} className={`rounded-full p-2 ${favoriteIds.includes(pro.profile_id)?'text-[#e44962]':'text-[#58708f] hover:text-[#e44962]'}`}><Heart size={18} fill={favoriteIds.includes(pro.profile_id)?'currentColor':'none'}/></button></div><p className="mt-4 line-clamp-3 text-sm leading-5 text-[#526575]">{pro.description}</p><div className="mt-3 flex flex-wrap gap-1.5">{(pro.skills??[]).slice(0,4).map(skill=><span key={skill} className="rounded-full bg-[#eaf2ff] px-2.5 py-1 text-[10px] font-semibold text-[#164b96]">{skill}</span>)}</div><div className="mt-4 flex items-center justify-between border-t border-[#edf1f6] pt-3"><div className="text-xs font-bold text-[#29445c]">{pro.review_count ? `${Number(pro.average_rating).toFixed(1)} · ${pro.review_count} avis` : 'Pas encore d’avis'}</div><Link href={`/professionnels/${pro.profile_id}`} className="rounded-full border border-[#2678ff] px-3 py-2 text-xs font-bold text-[#0758d5] hover:bg-[#0758d5] hover:text-white">Voir le profil</Link></div><div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#e4f7eb] px-2.5 py-1 text-[10px] font-bold text-[#168447]"><span className="h-1.5 w-1.5 rounded-full bg-[#16a05b]"/>{pro.available?'Disponible':'Sur demande'}</div></article>)}</div>}
+        {loading?<ProfessionalCardsSkeleton/>:results.length===0?<div className="rounded-2xl border border-dashed border-[#cbd5da] bg-white px-5 py-14 text-center"><Search size={22} className="mx-auto text-[#35546d]"/><h3 className="mt-4 font-serif text-lg font-bold text-[#183451]">Aucun profil vérifié pour ces critères</h3><p className="mx-auto mt-1 max-w-md text-sm text-[#74818b]">Les comptes professionnels apparaîtront ici après l’envoi d’une fiche et sa validation par l’administration.</p><Link href="/inscription" className="mt-4 inline-flex rounded-lg bg-[#183451] px-4 py-2.5 text-xs font-bold text-white">Inscrire une activité</Link></div>:<div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{results.map(pro=><article key={pro.profile_id} className="relative rounded-2xl border border-[#e4ebf3] bg-white p-5 shadow-[0_5px_16px_rgba(24,52,81,0.07)]"><div className="flex items-start gap-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eaf2fb] text-sm font-extrabold text-[#174572]">{mediaByProfessional[pro.profile_id]?.avatar_path?<img src={professionalMediaUrl(mediaByProfessional[pro.profile_id].avatar_path)} alt={`Photo de ${pro.display_name}`} className="h-full w-full object-cover"/>:pro.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><div className="min-w-0 flex-1"><h3 className="truncate text-base font-extrabold text-[#102448]">{pro.display_name}</h3><p className="mt-1 text-xs font-semibold text-[#a57934]">{pro.category_name}</p><p className="mt-1 flex items-center gap-1 text-xs text-[#60738d]"><MapPin size={13}/>{pro.neighborhood || 'Goma'}</p></div><button onClick={()=>void toggleFavorite(pro.profile_id)} aria-label={favoriteIds.includes(pro.profile_id)?'Retirer des favoris':'Ajouter aux favoris'} className={`rounded-full p-2 ${favoriteIds.includes(pro.profile_id)?'text-[#e44962]':'text-[#58708f] hover:text-[#e44962]'}`}><Heart size={18} fill={favoriteIds.includes(pro.profile_id)?'currentColor':'none'}/></button></div><p className="mt-4 line-clamp-3 text-sm leading-5 text-[#526575]">{pro.description}</p><div className="mt-3 flex flex-wrap gap-1.5">{(pro.skills??[]).slice(0,4).map(skill=><span key={skill} className="rounded-full bg-[#eaf2ff] px-2.5 py-1 text-[10px] font-semibold text-[#164b96]">{skill}</span>)}</div><div className="mt-4 flex items-center justify-between border-t border-[#edf1f6] pt-3"><div className="text-xs font-bold text-[#29445c]">{pro.review_count ? `${Number(pro.average_rating).toFixed(1)} · ${pro.review_count} avis` : 'Pas encore d’avis'}</div><Link href={`/professionnels/${pro.profile_id}`} className="rounded-full border border-[#2678ff] px-3 py-2 text-xs font-bold text-[#0758d5] hover:bg-[#0758d5] hover:text-white">Voir le profil</Link></div><div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-[#e4f7eb] px-2.5 py-1 text-[10px] font-bold text-[#168447]"><span className="h-1.5 w-1.5 rounded-full bg-[#16a05b]"/>{pro.available?'Disponible':'Sur demande'}</div></article>)}</div>}
       </section>
     </div>
   </div>;
@@ -332,6 +436,7 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
   const [userId, setUserId] = useState('');
   const [userRole, setUserRole] = useState('');
   const [requestDescription, setRequestDescription] = useState('');
+  const [newRequestId, setNewRequestId] = useState('');
   const [neighborhood, setNeighborhood] = useState(neighborhoods[0]);
   const [favorite, setFavorite] = useState(false);
   const [sending, setSending] = useState(false);
@@ -392,12 +497,12 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
     if (userRole !== 'client') { setMessage('Pour envoyer une demande, connectez-vous avec un compte client.'); return; }
     if (requestDescription.trim().length < 10) { setMessage('Décrivez votre besoin en au moins 10 caractères.'); return; }
     setSending(true); setMessage('');
-    const { error: requestError } = await supabase.from('service_requests').insert({
+    const { data: createdRequest, error: requestError } = await supabase.from('service_requests').insert({
       client_id: userId, professional_id: professional.profile_id,
       description: requestDescription.trim(), neighborhood,
-    });
+    }).select('id').single();
     if (requestError) setMessage(requestError.message);
-    else { setRequestDescription(''); setMessage('Demande envoyée. Vous pourrez suivre son état dans votre espace client.'); }
+    else { setRequestDescription(''); setNewRequestId(createdRequest.id); setMessage('Demande envoyée. Vous pouvez poursuivre la discussion par message.'); }
     setSending(false);
   };
   const sendReport = async (event: FormEvent) => {
@@ -410,17 +515,90 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
     if (!reportError) setReportReason('');
   };
 
-  if (loading) return <div className="mx-auto max-w-3xl px-5 py-16 text-sm text-[#647384]">Chargement du profil…</div>;
+  if (loading) return <ProfessionalProfileSkeleton/>;
   if (!professional) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle title="Profil indisponible" text="Ce profil n’est pas public ou n’a pas encore été validé."/>{message&&<p role="alert" className="mb-4 text-sm text-[#9f5145]">{message}</p>}<Link href="/" className="font-bold text-[#294d6a]">Retour à la recherche</Link></div>;
-  return <div className="page-enter mx-auto max-w-[1080px] px-4 py-8 sm:px-7 sm:py-12"><Link href="/" className="mb-6 inline-flex items-center gap-2 text-xs font-bold text-[#617383]"><ArrowLeft size={15}/>Retour aux professionnels</Link><div className="grid gap-6 lg:grid-cols-[1fr_340px]"><section className="rounded-2xl border border-[#e0e6e8] bg-white p-5 sm:p-7"><div className="flex flex-wrap items-start gap-4"><div className="flex h-[68px] w-[68px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#eaf2fb] text-lg font-extrabold text-[#174572]">{media.avatar_path?<img src={professionalMediaUrl(media.avatar_path)} alt={`Photo de ${professional.display_name}`} className="h-full w-full object-cover"/>:professional.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><h1 className="font-serif text-2xl font-extrabold text-[#183451] sm:text-3xl">{professional.display_name}</h1><span className="rounded-full bg-[#eaf6ed] px-2.5 py-1 text-[10px] font-bold text-[#327044]">Professionnel vérifié</span></div><p className="mt-1 font-semibold text-[#a57934]">{professional.category_name}</p><p className="mt-2 flex items-center gap-1 text-xs text-[#71808c]"><MapPin size={13}/>{professional.neighborhood || 'Goma'} · intervient à {professional.service_area.join(', ') || professional.neighborhood}</p></div><button onClick={()=>void toggleFavorite()} className="flex items-center gap-2 rounded-lg border border-[#e0e6e8] px-3 py-2 text-xs font-bold text-[#536a7c]"><Heart size={15} fill={favorite?'currentColor':'none'}/>{favorite?'Enregistré':'Enregistrer'}</button></div>
-    <div className="mt-6 grid grid-cols-2 gap-3"><Metric label="Expérience" value={`${professional.experience_years} ans`}/><Metric label="Disponibilité" value={professional.available?'Disponible':'Sur demande'}/><Metric label="Avis clients" value={professional.review_count?`${Number(professional.average_rating).toFixed(1)} · ${professional.review_count}`:'Pas encore d’avis'}/></div>
-    <h2 className="mt-7 font-serif text-lg font-bold text-[#183451]">Présentation</h2><p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#596b79]">{professional.description}</p><h2 className="mt-6 font-serif text-lg font-bold text-[#183451]">Compétences</h2><div className="mt-3 flex flex-wrap gap-2">{professional.skills.map(skill=><span key={skill} className="rounded-full bg-[#edf2f4] px-3 py-1.5 text-xs font-semibold text-[#425c70]">{skill}</span>)}</div>{media.portfolio_paths.length>0&&<><h2 className="mt-7 font-serif text-lg font-bold text-[#183451]">Réalisations</h2><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">{media.portfolio_paths.map(path=><img key={path} src={professionalMediaUrl(path)} alt={`Réalisation de ${professional.display_name}`} className="aspect-square w-full rounded-xl border border-[#e3e8e9] object-cover"/>)}</div></>}
-    {professional.public_contact_phone&&<a href={`tel:${professional.public_contact_phone}`} className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#edf4ef] px-4 py-3 text-sm font-bold text-[#327044]"><Phone size={16}/>Appeler {professional.public_contact_phone}</a>}
-    <form onSubmit={sendReport} className="mt-8 border-t border-[#edf0f1] pt-5"><label className="block text-xs font-bold text-[#667887]">Signaler ce profil<textarea value={reportReason} onChange={event=>setReportReason(event.target.value)} maxLength={120} rows={2} placeholder="Décrivez le problème" className="mt-2 w-full rounded-lg border border-[#dfe5e8] px-3 py-2 text-sm font-normal"/></label><button className="mt-2 text-xs font-bold text-[#9f5145]">Envoyer un signalement</button>{reportMessage&&<p role="status" className="mt-2 text-xs text-[#526575]">{reportMessage}</p>}</form>
-    </section><aside className="h-fit rounded-2xl border border-[#e0e6e8] bg-white p-5 lg:sticky lg:top-24"><div className="text-[10px] font-extrabold uppercase tracking-[.15em] text-[#a57934]">Prendre contact</div><h2 className="mt-1 font-serif text-xl font-extrabold text-[#183451]">Décrire votre besoin</h2>{userRole!=='client'&&<p className="mt-2 text-xs leading-5 text-[#71808b]">La consultation est publique. Pour envoyer une demande, connectez-vous avec un compte client.</p>}<form onSubmit={sendRequest} className="mt-4 space-y-3"><label className="block text-xs font-bold text-[#506273]">Votre quartier<select value={neighborhood} onChange={event=>setNeighborhood(event.target.value)} className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] bg-white px-3 py-2.5 text-sm font-normal">{neighborhoods.map(place=><option key={place}>{place}</option>)}</select></label><label className="block text-xs font-bold text-[#506273]">Votre besoin<textarea value={requestDescription} onChange={event=>setRequestDescription(event.target.value)} minLength={10} maxLength={3000} rows={5} required placeholder="Décrivez le travail souhaité…" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-2.5 text-sm font-normal"/></label>{message&&<p role="status" className="text-xs text-[#526575]">{message}</p>}<button disabled={sending} className="w-full rounded-lg bg-[#183451] py-3 text-sm font-bold text-white disabled:opacity-60">{sending?'Envoi…':'Envoyer la demande'}</button>{!userId&&<button type="button" onClick={()=>signInFor(`/professionnels/${professional.profile_id}`)} className="w-full rounded-lg border border-[#dfe5e8] py-2.5 text-xs font-bold text-[#405268]">Se connecter ou créer un compte client</button>}</form></aside></div></div>;
+  return <div className="page-enter min-h-full bg-[#f2f6fd]">
+    <div className="mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9">
+      <Link href="/" className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#dce7f5] bg-white px-4 py-2.5 text-xs font-bold text-[#315d91] shadow-sm transition hover:bg-[#f8fbff]">
+        <ArrowLeft size={15}/>Retour aux professionnels
+      </Link>
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(340px,.92fr)] xl:gap-6">
+        <section className="rounded-[24px] border border-[#d6e2f2] bg-white p-5 shadow-[0_18px_55px_rgba(26,61,105,.13)] sm:p-7 lg:p-8">
+          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+            <div className="relative h-24 w-24 shrink-0 sm:h-32 sm:w-32"><div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#eaf2fb] text-xl font-extrabold text-[#174572] shadow-[0_5px_18px_rgba(24,52,81,.18)]">{media.avatar_path?<img src={professionalMediaUrl(media.avatar_path)} alt={`Photo de ${professional.display_name}`} className="h-full w-full object-cover"/>:professional.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><span className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-4 border-white bg-[#18a96b] text-white"><CheckCircle2 size={18}/></span></div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-serif text-2xl font-extrabold tracking-tight text-[#102b55] sm:text-3xl lg:text-[34px]">{professional.display_name}</h1>
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#e5f7ea] px-3 py-1.5 text-[10px] font-bold text-[#16804b]"><BadgeCheck size={13}/>Professionnel vérifié</span>
+              </div>
+              <p className="mt-1 text-base font-bold text-[#0963cf] sm:text-lg">{professional.category_name}</p>
+              <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#49617f] sm:text-sm">
+                <MapPin size={15} className="shrink-0 text-[#1559af]"/>{professional.neighborhood || 'Goma'} · intervient à {professional.service_area.join(', ') || professional.neighborhood}
+              </p>
+            </div>
+            <button onClick={()=>void toggleFavorite()} className="inline-flex items-center gap-2 rounded-full border border-[#d8e2f0] px-4 py-2.5 text-xs font-bold text-[#183451] transition hover:border-[#0d5ebd] hover:bg-[#f5f9ff]">
+              <Heart size={16} fill={favorite?'currentColor':'none'}/>{favorite?'Enregistré':'Enregistrer'}
+            </button>
+          </div>
+
+          <div className="mt-6 grid gap-3 sm:grid-cols-3">
+            <Metric label="Expérience" value={`${professional.experience_years} ans`}/>
+            <Metric label="Disponibilité" value={professional.available?'Disponible':'Sur demande'}/>
+            <Metric label="Avis clients" value={professional.review_count?`${Number(professional.average_rating).toFixed(1)}/5 · ${professional.review_count} avis`:'Pas encore d’avis'}/>
+          </div>
+
+          <section className="mt-7">
+            <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><UserRound size={20} fill="currentColor" className="text-[#0d5ebd]"/>Présentation</h2>
+            <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#334c6c]">{professional.description}</p>
+          </section>
+          <section className="mt-6">
+            <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><BriefcaseBusiness size={20} className="text-[#0d5ebd]"/>Compétences</h2>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {professional.skills.map(skill=><span key={skill} className="rounded-full bg-[#e8f2ff] px-4 py-2 text-xs font-bold text-[#17458e]">{skill}</span>)}
+            </div>
+          </section>
+          {media.portfolio_paths.length>0&&<section className="mt-7">
+            <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><BadgeCheck size={20} className="text-[#0d5ebd]"/>Réalisations</h2>
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+              {media.portfolio_paths.map(path=><img key={path} src={professionalMediaUrl(path)} alt={`Réalisation de ${professional.display_name}`} loading="lazy" className="aspect-square w-full rounded-xl border border-[#e1e9f4] object-cover"/>)}
+            </div>
+          </section>}
+          {professional.public_contact_phone&&<a href={`tel:${professional.public_contact_phone}`} className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#e2f6e8] px-5 py-3 text-sm font-extrabold text-[#11744e] transition hover:bg-[#d3f0dc]"><Phone size={17}/>Appeler {professional.public_contact_phone}</a>}
+          <form onSubmit={sendReport} className="mt-8 border-t border-[#edf0f5] pt-5">
+            <label className="block text-xs font-bold text-[#667887]">Signaler ce profil<textarea value={reportReason} onChange={event=>setReportReason(event.target.value)} maxLength={120} rows={2} placeholder="Décrivez le problème" className="mt-2 w-full rounded-lg border border-[#dfe5e8] px-3 py-2 text-sm font-normal"/></label>
+            <button className="mt-2 text-xs font-bold text-[#9f5145]">Envoyer un signalement</button>
+            {reportMessage&&<p role="status" className="mt-2 text-xs text-[#526575]">{reportMessage}</p>}
+          </form>
+        </section>
+
+        <aside className="h-fit rounded-[24px] border border-[#d6e2f2] bg-white p-5 shadow-[0_18px_55px_rgba(26,61,105,.13)] sm:p-7 lg:sticky lg:top-24">
+          <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[#c27808]"><Mail size={18} fill="currentColor"/>Prendre contact</div>
+          <h2 className="mt-1 font-serif text-2xl font-extrabold text-[#102b55]">Décrire votre besoin</h2>
+          {userRole!=='client'&&<p className="mt-2 text-sm leading-6 text-[#435a78]">La consultation est publique. Pour envoyer une demande, connectez-vous avec un compte client.</p>}
+          <form onSubmit={sendRequest} className="mt-5 space-y-4">
+            <label className="block text-sm font-bold text-[#183451]">Votre quartier
+              <select value={neighborhood} onChange={event=>setNeighborhood(event.target.value)} className="mt-2 w-full rounded-xl border border-[#d8e2f0] bg-white px-3.5 py-3 text-sm font-medium text-[#183451] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15">
+                {neighborhoods.map(place=><option key={place}>{place}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm font-bold text-[#183451]">Votre besoin
+              <textarea value={requestDescription} onChange={event=>setRequestDescription(event.target.value)} minLength={10} maxLength={3000} rows={5} required placeholder="Décrivez le travail souhaité…" className="mt-2 w-full rounded-xl border border-[#d8e2f0] px-3.5 py-3 text-sm font-normal text-[#183451] placeholder:text-[#899bb5] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15"/>
+            </label>
+            {message&&<p role="status" className="text-xs text-[#526575]">{message}</p>}
+            {newRequestId&&<Link href={`/messages?request=${encodeURIComponent(newRequestId)}`} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#0d65e5] bg-white px-3 py-3 text-xs font-extrabold text-[#124994] hover:bg-[#f4f8ff]"><MessageSquare size={16}/>Ouvrir la conversation</Link>}
+            <button disabled={sending} className="w-full rounded-xl bg-[#0963d8] py-3.5 text-sm font-extrabold text-white shadow-[0_5px_14px_rgba(9,99,216,.18)] transition hover:bg-[#0756bc] disabled:opacity-60">{sending?'Envoi…':'Envoyer la demande'}</button>
+            {!userId&&<>
+              <div className="flex items-center gap-3 py-1 text-xs font-bold text-[#6b7d97] before:h-px before:flex-1 before:bg-[#e2e8f1] after:h-px after:flex-1 after:bg-[#e2e8f1]">ou</div>
+              <button type="button" onClick={()=>signInFor(`/professionnels/${professional.profile_id}`)} className="w-full rounded-xl border border-[#80b4f7] bg-white py-3 text-xs font-bold text-[#124b9b] transition hover:bg-[#f5f9ff]">Se connecter ou créer un compte client</button>
+            </>}
+          </form>
+        </aside>
+      </div>
+    </div>
+  </div>;
 }
 
-function Metric({label,value}:{label:string;value:string}) { return <div className="rounded-xl bg-[#f4f6f6] p-3"><div className="text-[9px] font-bold uppercase tracking-wider text-[#7b8992]">{label}</div><div className="mt-1 text-sm font-extrabold text-[#28445d]">{value}</div></div>; }
+function Metric({label,value}:{label:string;value:string}) { const Icon=label==='Expérience'?CalendarDays:label==='Disponibilité'?UserRound:Star;return <div className="rounded-2xl bg-[#f0f5ff] p-4"><div className="flex items-center gap-2 text-[#0d5ebd]"><Icon size={18} className={label==='Avis clients'?'fill-[#f3aa0b] text-[#f3aa0b]':''}/><div className="text-[9px] font-extrabold uppercase tracking-wider text-[#667d9e]">{label}</div></div><div className="mt-2 text-sm font-extrabold text-[#183451]">{value}</div></div>; }
 
 function AdminAccessUnavailable() {
   const [status, setStatus] = useState<'checking' | 'signed-out' | 'authorized' | 'unconfigured'>('checking');
@@ -747,7 +925,7 @@ function LiveClientSpace() {
     })();
     return () => { active = false; };
   }, []);
-  if (loading) return <div className="mx-auto max-w-3xl px-5 py-16 text-sm text-[#647384]">Vérification de votre compte…</div>;
+  if (loading) return <AccountWorkspaceSkeleton/>;
   if (!email) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Espace client" title="Connectez-vous pour continuer" text="La consultation des professionnels reste publique. Connectez-vous ou créez un compte client pour suivre vos demandes et favoris."/><div className="flex flex-wrap gap-3"><Link href="/connexion?next=%2Fespace%2Fclient" className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Se connecter</Link><Link href="/inscription?next=%2Fespace%2Fclient" className="inline-flex rounded-lg border border-[#dfe5e8] bg-white px-4 py-3 text-sm font-bold text-[#405268]">Créer un compte client</Link></div>{error&&<p role="alert" className="mt-3 text-sm text-[#a34436]">{error}</p>}</div>;
   if (role !== 'client') return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Compte vérifié" title={`Bonjour, ${name}`} text={`Ce compte est enregistré comme ${role === 'professional' ? 'professionnel' : 'administrateur'}, pas comme client.`}/><Link href={accountHome(role)} className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Ouvrir mon espace</Link></div>;
   const roleLabel = 'Client';
@@ -770,7 +948,7 @@ function LiveClientSpace() {
     <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-[#cfe4d4] bg-[#f5fbf6] px-4 py-3 text-xs"><span className="rounded-full bg-[#e4f3e7] px-2.5 py-1 font-extrabold text-[#327044]">Compte {roleLabel} réel</span><span className="font-semibold text-[#29445c]">{email}</span></div>
     <div role="tablist" aria-label="Espace client" className="mb-5 flex gap-2 border-b border-[#dfe5e8]"><button role="tab" aria-selected={tab==='requests'} onClick={()=>setTab('requests')} className={`border-b-2 px-3 py-3 text-sm font-bold ${tab==='requests'?'border-[#183451] text-[#183451]':'border-transparent text-[#76838d]'}`}>Mes demandes ({clientRequests.length})</button><button role="tab" aria-selected={tab==='favorites'} onClick={()=>setTab('favorites')} className={`border-b-2 px-3 py-3 text-sm font-bold ${tab==='favorites'?'border-[#183451] text-[#183451]':'border-transparent text-[#76838d]'}`}>Mes favoris ({favoriteIds.length})</button></div>
     {error&&<p role="alert" className="mb-4 rounded-lg bg-[#fff8f6] p-3 text-sm text-[#9f5145]">{error}</p>}
-    {tab==='requests'?clientRequests.length?<div className="space-y-3">{clientRequests.map(request=>{const pro=professionalById.get(request.professional_id);return <article key={request.id} className="rounded-xl border border-[#e0e6e8] bg-white p-4 sm:flex sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><h3 className="font-bold text-[#24425c]">{pro?.display_name??'Professionnel'}</h3><StatusPill status={request.status==='pending'?'En attente':request.status==='accepted'?'Acceptée':request.status==='in_progress'?'En cours':request.status==='completed'?'Terminée':request.status==='declined'?'Refusée':'Annulée'}/></div><p className="mt-1 text-xs text-[#778590]">{pro?.category_name??''} · {request.neighborhood??'Quartier non précisé'} · {new Date(request.created_at).toLocaleDateString('fr-FR')}</p><p className="mt-2 text-sm text-[#5f707d]">{request.description}</p></div>{['pending','accepted'].includes(request.status)&&<button onClick={()=>void cancelRequest(request.id)} className="mt-3 text-xs font-bold text-[#9b5144] sm:mt-0">Annuler la demande</button>}</article>})}</div>:<EmptyState title="Aucune demande envoyée" text="Parcourez les professionnels vérifiés et envoyez une demande depuis leur fiche." href="/" action="Trouver un professionnel"/>:
+    {tab==='requests'?clientRequests.length?<div className="space-y-3">{clientRequests.map(request=>{const pro=professionalById.get(request.professional_id);return <article key={request.id} className="rounded-xl border border-[#e0e6e8] bg-white p-4 sm:flex sm:items-center sm:justify-between"><div><div className="flex items-center gap-2"><h3 className="font-bold text-[#24425c]">{pro?.display_name??'Professionnel'}</h3><StatusPill status={request.status==='pending'?'En attente':request.status==='accepted'?'Acceptée':request.status==='in_progress'?'En cours':request.status==='completed'?'Terminée':request.status==='declined'?'Refusée':'Annulée'}/></div><p className="mt-1 text-xs text-[#778590]">{pro?.category_name??''} · {request.neighborhood??'Quartier non précisé'} · {new Date(request.created_at).toLocaleDateString('fr-FR')}</p><p className="mt-2 text-sm text-[#5f707d]">{request.description}</p></div><div className="mt-3 flex items-center gap-3 sm:mt-0"><Link href={`/messages?request=${encodeURIComponent(request.id)}`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#edf4fc] px-3 py-2 text-xs font-bold text-[#174572]"><MessageSquare size={14}/>Messages</Link>{['pending','accepted'].includes(request.status)&&<button onClick={()=>void cancelRequest(request.id)} className="text-xs font-bold text-[#9b5144]">Annuler la demande</button>}</div></article>})}</div>:<EmptyState title="Aucune demande envoyée" text="Parcourez les professionnels vérifiés et envoyez une demande depuis leur fiche." href="/" action="Trouver un professionnel"/>:
     savedProfessionals.length?<div className="grid gap-3 sm:grid-cols-2">{savedProfessionals.map(pro=><article key={pro.profile_id} className="flex items-center gap-3 rounded-xl border border-[#e0e6e8] bg-white p-4"><div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#eaf2fb] text-sm font-extrabold text-[#174572]">{pro.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><div className="min-w-0 flex-1"><h3 className="truncate font-bold text-[#24425c]">{pro.display_name}</h3><p className="text-xs text-[#778590]">{pro.category_name} · {pro.neighborhood}</p></div><Link href={`/professionnels/${pro.profile_id}`} className="text-xs font-bold text-[#365873]">Profil</Link><button onClick={()=>void removeFavorite(pro.profile_id)} aria-label="Retirer des favoris" className="p-2 text-[#a45f4d]"><X size={16}/></button></article>)}</div>:<EmptyState title="Aucun professionnel enregistré" text="Enregistrez les profils qui vous intéressent pour les retrouver ici." href="/" action="Explorer les professionnels"/>}
   </div>;
 }
@@ -901,6 +1079,12 @@ function LiveProSpace() {
     return ()=>{ active=false; };
   }, [form.categoryId]);
 
+  useEffect(() => {
+    if (loading || window.location.hash !== '#demandes') return;
+    const scrollTimer = window.setTimeout(() => document.getElementById('demandes')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    return () => window.clearTimeout(scrollTimer);
+  }, [loading]);
+
   const updateForm = <K extends keyof ProfessionalFormState>(key: K, value: ProfessionalFormState[K]) => {
     setForm(current => ({ ...current, [key]: value }));
   };
@@ -911,10 +1095,10 @@ function LiveProSpace() {
     navigator.geolocation.getCurrentPosition(position=>{
       updateForm('latitude',position.coords.latitude.toFixed(6));
       updateForm('longitude',position.coords.longitude.toFixed(6));
-      setMessage('Position enregistrée dans le formulaire. Cliquez sur « Enregistrer ma fiche » pour la sauvegarder.');
+      setMessage('Position récupérée. Cliquez sur « Enregistrer ma fiche » pour la sauvegarder.');
     },error=>setMessage(error.code===error.PERMISSION_DENIED
-      ? 'Autorisez la localisation dans votre navigateur, ou saisissez les coordonnées de votre lieu professionnel.'
-      : 'Position indisponible. Vérifiez que votre navigateur peut accéder à la localisation.'),
+      ? 'Autorisez la localisation dans votre navigateur, puis réessayez.'
+      : 'Position indisponible. Vérifiez que la localisation est activée sur votre appareil, puis réessayez.'),
     {enableHighAccuracy:true,timeout:12000,maximumAge:0});
   };
 
@@ -1043,7 +1227,7 @@ function LiveProSpace() {
   const completedProfileFields = completionChecklist.filter(item => item.complete).length;
   const completionPercent = Math.round(completedProfileFields / completionChecklist.length * 100);
 
-  if (loading) return <div className="mx-auto max-w-3xl px-5 py-16 text-sm text-[#647384]">Chargement de votre espace…</div>;
+  if (loading) return <AccountWorkspaceSkeleton/>;
   if (!userId && hasSession) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Session active" title="Votre compte est connecté" text={`Nous avons reconnu ${userEmail || 'votre compte'}, mais son profil professionnel n’a pas pu être chargé. Il n’est pas nécessaire de vous reconnecter.`}/>{message&&<p role="alert" className="mb-4 rounded-xl border border-[#f0d8d4] bg-[#fff8f6] p-4 text-sm leading-6 text-[#9f5145]">{message}</p>}<div className="flex flex-wrap gap-3"><button onClick={()=>window.location.reload()} className="rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Réessayer</button><button onClick={async()=>{const {error}=await supabase!.auth.signOut();if(error){setMessage(error.message);return;}setHasSession(false);setUserEmail('');setMessage('Session fermée. Vous pouvez choisir un autre compte.')}} className="rounded-lg border border-[#dfe5e8] bg-white px-4 py-3 text-sm font-bold text-[#405268]">Se déconnecter</button></div></div>;
   if (!userId) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Espace professionnel" title="Ouvrez votre espace professionnel" text="Créez un compte professionnel ou connectez-vous. Vous pourrez ensuite enregistrer votre fiche et suivre sa validation ici."/><div className="flex flex-wrap gap-3"><Link href="/inscription?next=%2Fespace%2Fpro" className="inline-flex rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Créer mon compte professionnel</Link><Link href="/connexion?next=%2Fespace%2Fpro" className="inline-flex rounded-lg border border-[#dfe5e8] bg-white px-4 py-3 text-sm font-bold text-[#405268]">J’ai déjà un compte</Link></div>{message&&<p role="alert" className="mt-3 text-sm text-[#a34436]">{message}</p>}</div>;
   if (role !== 'professional') return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle eyebrow="Espace réservé" title="Ce compte est un compte client" text="La session ouverte n’a pas le rôle professionnel. Déconnectez-vous pour créer une activité ou vous connecter avec un autre compte professionnel."/><button onClick={()=>void switchToProfessionalAccount()} className="rounded-lg bg-[#183451] px-4 py-3 text-sm font-bold text-white">Changer de compte professionnel</button>{message&&<p role="alert" className="mt-3 text-sm text-[#a34436]">{message}</p>}</div>;
@@ -1055,7 +1239,7 @@ function LiveProSpace() {
     <div className="mb-5"><div className="flex items-start gap-3 rounded-xl border border-[#d7e5f7] bg-[#f3f8ff] p-4 text-sm leading-6 text-[#34516d]"><Info size={17} className="mt-0.5 shrink-0 text-[#0d5ebd]"/><p>Les fiches sont publiées après vérification par l’administration. Seuls le nom, le quartier, le métier et les informations professionnelles renseignées seront affichés publiquement.</p></div></div>
     {status && <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#ead9b7] bg-[#fff9ee] px-4 py-3 text-sm text-[#735b35]"><span>État de la fiche : <strong>{status === 'verified' ? 'Vérifiée et publiée' : status === 'rejected' ? 'À corriger' : status === 'suspended' ? 'Suspendue' : 'En attente de validation'}</strong></span>{status==='verified'&&<Link href={`/professionnels/${userId}`} className="inline-flex items-center gap-1.5 rounded-lg border border-[#e5d7b8] bg-white px-3 py-2 text-xs font-bold text-[#705a32]">Voir mon profil public <ArrowRight size={13}/></Link>}</div>}
     {categories.length === 0 && <div className="mb-5"><InfoNote>Aucun métier n’est disponible pour le moment. Réessayez plus tard ou contactez l’assistance.</InfoNote></div>}
-    <section className="mb-5 rounded-2xl border border-[#dbe5ed] bg-white p-5 shadow-sm sm:p-6"><div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#edf4fc] text-[#0d5ebd]"><MapPin size={19}/></span><div><h2 className="font-serif text-lg font-bold text-[#183451]">Ma position sur la carte</h2><p className="mt-1 text-xs leading-5 text-[#71808b]">Enregistrez le point de votre lieu professionnel. La position exacte ne sera montrée aux clients que si vous cochez l’autorisation ci-dessous. Votre adresse personnelle n’est pas nécessaire.</p></div></div><button type="button" onClick={captureProfessionalLocation} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#d7e5f7] bg-[#f7fbff] px-4 py-2 text-xs font-bold text-[#174572]"><Navigation size={14}/>Utiliser ma position actuelle</button><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold text-[#506273]">Latitude<input inputMode="decimal" value={form.latitude} onChange={e=>updateForm('latitude',e.target.value)} placeholder="Ex. -1.670000" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-2.5 text-sm font-normal"/></label><label className="text-xs font-bold text-[#506273]">Longitude<input inputMode="decimal" value={form.longitude} onChange={e=>updateForm('longitude',e.target.value)} placeholder="Ex. 29.222000" className="mt-1.5 w-full rounded-lg border border-[#dfe5e8] px-3 py-2.5 text-sm font-normal"/></label></div><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-[#f5f8fa] p-4 text-xs leading-5 text-[#435c70]"><input type="checkbox" checked={form.shareExactLocation} disabled={!form.latitude||!form.longitude} onChange={e=>updateForm('shareExactLocation',e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0d5ebd]"/><span><strong>J’autorise l’affichage de ma position exacte aux visiteurs</strong><br/>Sans cette autorisation, le point reste privé et seule ma zone/quartier est affiché.</span></label></section>
+    <section className="mb-5 rounded-2xl border border-[#dbe5ed] bg-white p-5 shadow-sm sm:p-6"><div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#edf4fc] text-[#0d5ebd]"><MapPin size={19}/></span><div><h2 className="font-serif text-lg font-bold text-[#183451]">Ma position sur la carte</h2><p className="mt-1 text-xs leading-5 text-[#71808b]">Enregistrez le point de votre lieu professionnel. La position exacte ne sera montrée aux clients que si vous cochez l’autorisation ci-dessous. Votre adresse personnelle n’est pas nécessaire.</p></div></div><button type="button" onClick={captureProfessionalLocation} className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#d7e5f7] bg-[#f7fbff] px-4 py-2 text-xs font-bold text-[#174572]"><Navigation size={14}/>Utiliser ma position actuelle</button><label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-[#f5f8fa] p-4 text-xs leading-5 text-[#435c70]"><input type="checkbox" checked={form.shareExactLocation} disabled={!form.latitude||!form.longitude} onChange={e=>updateForm('shareExactLocation',e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0d5ebd]"/><span><strong>J’autorise l’affichage de ma position exacte aux visiteurs</strong><br/>Sans cette autorisation, le point reste privé et seule ma zone/quartier est affiché.</span></label></section>
     <section className="mb-5 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-6"><h2 className="font-serif text-lg font-bold text-[#183451]">Photos professionnelles</h2><p className="mt-1 text-xs leading-5 text-[#778590]">Ces images pourront apparaître sur votre fiche après validation. PNG, JPEG ou WebP, 2 Mo maximum par image.</p><div className="mt-4 grid gap-5 sm:grid-cols-[160px_1fr]"><div><div className="flex h-28 w-28 items-center justify-center overflow-hidden rounded-full border border-[#dfe5e8] bg-[#edf4fc] text-2xl font-extrabold text-[#174572]">{avatarPath?<img src={professionalMediaUrl(avatarPath)} alt="Photo de profil professionnel" className="h-full w-full object-cover"/>:form.displayName.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><label className="mt-3 block text-[10px] font-bold text-[#506273]">Photo de profil<input type="file" accept="image/jpeg,image/png,image/webp" onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files?.[0]??null,'avatar');event.currentTarget.value=''}} className="mt-1.5 block w-full text-[10px] font-normal"/></label>{avatarPath&&<button type="button" onClick={()=>deleteProfessionalMedia(avatarPath,'avatar')} className="mt-2 text-[10px] font-bold text-[#9f5145]">Supprimer la photo</button>}</div><div><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-bold text-[#506273]">Réalisations ({portfolioPaths.length}/6)</p><p className="mt-1 text-[10px] text-[#81909b]">Ajoutez des exemples de travaux effectués.</p></div><label className="cursor-pointer rounded-lg border border-[#dfe5e8] bg-white px-3 py-2 text-[10px] font-bold text-[#405268]">Ajouter des photos<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={portfolioPaths.length>=6} onChange={event=>{void uploadProfessionalMedia(event.currentTarget.files,'portfolio');event.currentTarget.value=''}} className="sr-only"/></label></div><div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">{portfolioPaths.map(path=><div key={path} className="relative aspect-square overflow-hidden rounded-lg border border-[#dfe5e8]"><img src={professionalMediaUrl(path)} alt="Réalisation professionnelle" className="h-full w-full object-cover"/><button type="button" onClick={()=>deleteProfessionalMedia(path,'portfolio')} aria-label="Supprimer cette réalisation" className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-white/95 text-[#9f5145] shadow"><X size={14}/></button></div>)}{portfolioPaths.length===0&&<div className="col-span-full rounded-lg border border-dashed border-[#d4dde0] p-6 text-center text-xs text-[#87939b]">Aucune réalisation ajoutée.</div>}</div></div></div>{mediaMessage&&<p role="status" className="mt-3 rounded-lg bg-[#f3f6f7] p-3 text-xs text-[#526575]">{mediaMessage}</p>}</section>
     <form onSubmit={saveProfessional} className="rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-7">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -1072,9 +1256,9 @@ function LiveProSpace() {
       {message && <p role="status" className="mt-4 rounded-lg bg-[#f3f6f7] p-3 text-sm leading-5 text-[#526575]">{message}</p>}
       <button type="submit" disabled={saving || categories.length===0} className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#0d5ebd] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#0b4fa7] disabled:cursor-not-allowed disabled:opacity-60"><Check size={17}/>{saving?'Enregistrement…':status?'Enregistrer les modifications':'Créer ma fiche professionnelle'}</button>
     </form>
-    <section className="mt-6 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-7">
-      <div className="flex items-center justify-between"><div><h2 className="font-serif text-xl font-bold text-[#183451]">Demandes reçues</h2><p className="mt-1 text-xs text-[#78858e]">Demandes enregistrées dans votre compte</p></div><span className="rounded-full bg-[#eef2f4] px-2.5 py-1 text-xs font-bold text-[#456178]">{requests.filter(r=>r.status!=='cancelled').length}</span></div>
-      {requests.length ? <div className="mt-4 space-y-3">{requests.map(request=><article key={request.id} className="rounded-xl border border-[#e5e9ea] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-[#2a455d]">{request.client?.[0]?.display_name??'Client'}</h3><StatusPill status={request.status==='pending'?'En attente':request.status==='accepted'?'Acceptée':request.status==='in_progress'?'En cours':request.status==='completed'?'Terminée':request.status==='declined'?'Refusée':'Annulée'}/></div><p className="mt-2 text-sm leading-5 text-[#5e6d78]">{request.description}</p><p className="mt-2 text-[10px] text-[#84919a]">{request.neighborhood??'Quartier non précisé'} · {new Date(request.created_at).toLocaleDateString('fr-FR')}</p>{professionalRequestTransitions(request.status).length>0&&<label className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-[#76848c]">Mettre à jour<select value="" onChange={e=>void updateRequestStatus(request.id,e.target.value)} className="mt-1 block w-full rounded-lg border border-[#dfe5e8] bg-white px-3 py-2 text-xs font-semibold normal-case tracking-normal text-[#29465e]"><option value="" disabled>Choisir une action</option>{professionalRequestTransitions(request.status).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>}</article>)}</div>:<div className="mt-4 rounded-xl border border-dashed border-[#d4dde0] p-8 text-center"><Clock3 size={22} className="mx-auto text-[#82939d]"/><p className="mt-3 text-sm font-semibold text-[#476075]">Aucune demande reçue pour le moment</p><p className="mt-1 text-xs text-[#87939b]">Les nouvelles demandes envoyées par les clients apparaîtront ici.</p></div>}
+    <section id="demandes" className="mt-6 scroll-mt-24 rounded-2xl border border-[#e0e6e8] bg-white p-5 shadow-[0_8px_24px_rgba(16,56,94,.06)] sm:p-7">
+      <div className="flex items-center justify-between"><div><h2 className="font-serif text-xl font-bold text-[#183451]">Messages et demandes reçues</h2><p className="mt-1 text-xs text-[#78858e]">Les demandes envoyées par vos clients sont regroupées ici.</p></div><span className="rounded-full bg-[#eef2f4] px-2.5 py-1 text-xs font-bold text-[#456178]">{requests.filter(r=>r.status!=='cancelled').length}</span></div>
+      {requests.length ? <div className="mt-4 space-y-3">{requests.map(request=><article key={request.id} className="rounded-xl border border-[#e5e9ea] p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-bold text-[#2a455d]">{request.client?.[0]?.display_name??'Client'}</h3><StatusPill status={request.status==='pending'?'En attente':request.status==='accepted'?'Acceptée':request.status==='in_progress'?'En cours':request.status==='completed'?'Terminée':request.status==='declined'?'Refusée':'Annulée'}/></div><p className="mt-2 text-sm leading-5 text-[#5e6d78]">{request.description}</p><div className="mt-2 flex flex-wrap items-center justify-between gap-3"><p className="text-[10px] text-[#84919a]">{request.neighborhood??'Quartier non précisé'} · {new Date(request.created_at).toLocaleDateString('fr-FR')}</p><Link href={`/messages?request=${encodeURIComponent(request.id)}`} className="inline-flex items-center gap-1.5 rounded-lg bg-[#edf4fc] px-3 py-2 text-xs font-bold text-[#174572]"><MessageSquare size={14}/>Messages</Link></div>{professionalRequestTransitions(request.status).length>0&&<label className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-[#76848c]">Mettre à jour<select value="" onChange={e=>void updateRequestStatus(request.id,e.target.value)} className="mt-1 block w-full rounded-lg border border-[#dfe5e8] bg-white px-3 py-2 text-xs font-semibold normal-case tracking-normal text-[#29465e]"><option value="" disabled>Choisir une action</option>{professionalRequestTransitions(request.status).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>}</article>)}</div>:<div className="mt-4 rounded-xl border border-dashed border-[#d4dde0] p-8 text-center"><Clock3 size={22} className="mx-auto text-[#82939d]"/><p className="mt-3 text-sm font-semibold text-[#476075]">Aucune demande reçue pour le moment</p><p className="mt-1 text-xs text-[#87939b]">Les nouvelles demandes envoyées par les clients apparaîtront ici.</p></div>}
     </section>
   </div>;
 }
@@ -1283,7 +1467,7 @@ function LiveAdminPage() {
     <div className="mb-5 grid gap-3 sm:grid-cols-3"><Metric label="Comptes enregistrés" value={String(accounts.length)}/><Metric label="Professionnels actifs" value={String(professionals.filter(pro=>pro.status==='verified').length)}/><Metric label="Fiches à examiner" value={String(professionals.filter(pro=>pro.status==='pending').length)}/></div>
     <div role="tablist" aria-label="Données administrateur" className="flex flex-wrap gap-1 rounded-xl border border-[#e4eaf0] bg-white p-1.5 shadow-sm"><button role="tab" aria-selected={tab==='accounts'} onClick={()=>setTab('accounts')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='accounts'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Comptes ({accounts.length})</button><button role="tab" aria-selected={tab==='professionals'} onClick={()=>setTab('professionals')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='professionals'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Fiches professionnelles ({professionals.length})</button><button role="tab" aria-selected={tab==='catalog'} onClick={()=>setTab('catalog')} className={`rounded-lg px-4 py-2.5 text-sm font-bold ${tab==='catalog'?'bg-[#183451] text-white':'text-[#667887] hover:bg-[#f1f5f8]'}`}>Métiers et compétences ({categories.length})</button></div>
     {error&&<p role="alert" className="mt-4 rounded-xl border border-[#f0d8d4] bg-[#fff8f6] px-4 py-3 text-sm text-[#9f5145]">{error}</p>}{notice&&<p role="status" className="mt-4 rounded-xl border border-[#cfe4d4] bg-[#f5fbf6] px-4 py-3 text-sm text-[#327044]">{notice}</p>}
-    {loading?<div className="mt-5 rounded-2xl border border-[#e0e6e8] bg-white p-10 text-center text-sm text-[#647384]">Chargement des informations…</div>:tab==='catalog'?<AdminCatalogPanel categories={categories} skills={skills} categoryName={categoryName} categoryDescription={categoryDescription} skillDrafts={skillDrafts} pendingDeleteCategory={pendingDeleteCategory} pendingDeleteSkill={pendingDeleteSkill} busy={catalogBusy} message={catalogMessage} onCategoryName={setCategoryName} onCategoryDescription={setCategoryDescription} onSkillDraft={(id,value)=>setSkillDrafts(current=>({...current,[id]:value}))} onAddCategory={addCategory} onAddSkill={addSkill} onDeleteCategory={deleteCategory} onDeleteSkill={deleteSkill} onCancelDeleteCategory={()=>setPendingDeleteCategory("")} onCancelDeleteSkill={()=>setPendingDeleteSkill("")} />:tab==='accounts'?<section className="mt-4 overflow-x-auto rounded-2xl border border-[#e0e6e8] bg-white shadow-sm"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f5f8fa] text-[10px] uppercase tracking-wider text-[#71808b]"><tr><th className="p-4">Adresse du compte</th><th className="p-4">Nom</th><th className="p-4">Type</th><th className="p-4">Quartier</th><th className="p-4">Profil</th><th className="p-4">Inscription</th><th className="p-4">Action</th></tr></thead><tbody>{accounts.map(account=><tr key={account.user_id} className="border-t border-[#edf0f1]"><td className="p-4 font-semibold text-[#29445c]">{account.email || 'E-mail indisponible'}</td><td className="p-4 text-[#526575]">{account.display_name}</td><td className="p-4"><span className="rounded-full bg-[#edf4fc] px-2.5 py-1 text-xs font-bold text-[#174572]">{roleName(account.role)}</span></td><td className="p-4 text-[#637480]">{account.neighborhood || '—'}</td><td className="p-4">{account.profile_exists?<span className="text-xs font-bold text-[#327044]">Créé</span>:<span className="text-xs font-bold text-[#a65445]">Manquant</span>}</td><td className="p-4 text-xs text-[#71808b]">{new Date(account.created_at).toLocaleDateString('fr-FR')}</td><td className="p-4">{account.user_id===currentAdminId?<span className="text-xs font-semibold text-[#87939b]">Compte actuel</span>:pendingDeleteAccount===account.user_id?<div className="min-w-[210px] space-y-2"><p className="text-xs font-semibold leading-5 text-[#9f5145]">{`Supprimer définitivement ${account.display_name} (${account.email || 'e-mail indisponible'}), sa fiche, ses données liées et ses photos ?`}</p><div className="flex gap-2"><button type="button" disabled={deletingAccount===account.user_id} onClick={()=>void deleteAccount(account)} className="rounded-lg bg-[#9f5145] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{deletingAccount===account.user_id?'Suppression…':'Confirmer'}</button><button type="button" disabled={Boolean(deletingAccount)} onClick={()=>setPendingDeleteAccount("")} className="rounded-lg border border-[#dfe5e8] px-3 py-2 text-xs font-bold text-[#526575]">Annuler</button></div></div>:<button type="button" disabled={Boolean(deletingAccount)} onClick={()=>void deleteAccount(account)} className="rounded-lg border border-[#e7d5d2] px-3 py-2 text-xs font-bold text-[#994d43] hover:bg-[#fff8f6] disabled:opacity-60">Supprimer</button>}</td></tr>)}{accounts.length===0&&<tr><td colSpan={7} className="p-10 text-center text-sm text-[#71808b]">Aucun compte Auth trouvé.</td></tr>}</tbody></table></section>:<section className="mt-4 space-y-3">{professionals.map(pro=><AdminProfessionalCard key={pro.profile_id} pro={pro} reason={reasons[pro.profile_id]??''} busy={busyId===pro.profile_id} onReason={value=>setReasons(prev=>({...prev,[pro.profile_id]:value}))} onReview={status=>void review(pro.profile_id,status)}/ >)}{professionals.length===0&&<div className="rounded-2xl border border-dashed border-[#ccd7dc] bg-white px-5 py-12 text-center text-sm text-[#71808b]">Aucune fiche professionnelle n’a encore été envoyée.</div>}</section>}
+    {loading?<AdminPanelSkeleton/>:tab==='catalog'?<AdminCatalogPanel categories={categories} skills={skills} categoryName={categoryName} categoryDescription={categoryDescription} skillDrafts={skillDrafts} pendingDeleteCategory={pendingDeleteCategory} pendingDeleteSkill={pendingDeleteSkill} busy={catalogBusy} message={catalogMessage} onCategoryName={setCategoryName} onCategoryDescription={setCategoryDescription} onSkillDraft={(id,value)=>setSkillDrafts(current=>({...current,[id]:value}))} onAddCategory={addCategory} onAddSkill={addSkill} onDeleteCategory={deleteCategory} onDeleteSkill={deleteSkill} onCancelDeleteCategory={()=>setPendingDeleteCategory("")} onCancelDeleteSkill={()=>setPendingDeleteSkill("")} />:tab==='accounts'?<section className="mt-4 overflow-x-auto rounded-2xl border border-[#e0e6e8] bg-white shadow-sm"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-[#f5f8fa] text-[10px] uppercase tracking-wider text-[#71808b]"><tr><th className="p-4">Adresse du compte</th><th className="p-4">Nom</th><th className="p-4">Type</th><th className="p-4">Quartier</th><th className="p-4">Profil</th><th className="p-4">Inscription</th><th className="p-4">Action</th></tr></thead><tbody>{accounts.map(account=><tr key={account.user_id} className="border-t border-[#edf0f1]"><td className="p-4 font-semibold text-[#29445c]">{account.email || 'E-mail indisponible'}</td><td className="p-4 text-[#526575]">{account.display_name}</td><td className="p-4"><span className="rounded-full bg-[#edf4fc] px-2.5 py-1 text-xs font-bold text-[#174572]">{roleName(account.role)}</span></td><td className="p-4 text-[#637480]">{account.neighborhood || '—'}</td><td className="p-4">{account.profile_exists?<span className="text-xs font-bold text-[#327044]">Créé</span>:<span className="text-xs font-bold text-[#a65445]">Manquant</span>}</td><td className="p-4 text-xs text-[#71808b]">{new Date(account.created_at).toLocaleDateString('fr-FR')}</td><td className="p-4">{account.user_id===currentAdminId?<span className="text-xs font-semibold text-[#87939b]">Compte actuel</span>:pendingDeleteAccount===account.user_id?<div className="min-w-[210px] space-y-2"><p className="text-xs font-semibold leading-5 text-[#9f5145]">{`Supprimer définitivement ${account.display_name} (${account.email || 'e-mail indisponible'}), sa fiche, ses données liées et ses photos ?`}</p><div className="flex gap-2"><button type="button" disabled={deletingAccount===account.user_id} onClick={()=>void deleteAccount(account)} className="rounded-lg bg-[#9f5145] px-3 py-2 text-xs font-bold text-white disabled:opacity-60">{deletingAccount===account.user_id?'Suppression…':'Confirmer'}</button><button type="button" disabled={Boolean(deletingAccount)} onClick={()=>setPendingDeleteAccount("")} className="rounded-lg border border-[#dfe5e8] px-3 py-2 text-xs font-bold text-[#526575]">Annuler</button></div></div>:<button type="button" disabled={Boolean(deletingAccount)} onClick={()=>void deleteAccount(account)} className="rounded-lg border border-[#e7d5d2] px-3 py-2 text-xs font-bold text-[#994d43] hover:bg-[#fff8f6] disabled:opacity-60">Supprimer</button>}</td></tr>)}{accounts.length===0&&<tr><td colSpan={7} className="p-10 text-center text-sm text-[#71808b]">Aucun compte Auth trouvé.</td></tr>}</tbody></table></section>:<section className="mt-4 space-y-3">{professionals.map(pro=><AdminProfessionalCard key={pro.profile_id} pro={pro} reason={reasons[pro.profile_id]??''} busy={busyId===pro.profile_id} onReason={value=>setReasons(prev=>({...prev,[pro.profile_id]:value}))} onReview={status=>void review(pro.profile_id,status)}/ >)}{professionals.length===0&&<div className="rounded-2xl border border-dashed border-[#ccd7dc] bg-white px-5 py-12 text-center text-sm text-[#71808b]">Aucune fiche professionnelle n’a encore été envoyée.</div>}</section>}
   </div>;
 }
 
