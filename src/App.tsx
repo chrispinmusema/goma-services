@@ -518,17 +518,17 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
   if (loading) return <ProfessionalProfileSkeleton/>;
   if (!professional) return <div className="mx-auto max-w-3xl px-5 py-16"><PageTitle title="Profil indisponible" text="Ce profil n’est pas public ou n’a pas encore été validé."/>{message&&<p role="alert" className="mb-4 text-sm text-[#9f5145]">{message}</p>}<Link href="/" className="font-bold text-[#294d6a]">Retour à la recherche</Link></div>;
   return <div className="page-enter min-h-full bg-[#f2f6fd]">
-    <div className="mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9">
-      <Link href="/" className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#dce7f5] bg-white px-4 py-2.5 text-xs font-bold text-[#315d91] shadow-sm transition hover:bg-[#f8fbff]">
+    <div className="mx-auto max-w-[1300px] px-4 py-6 sm:px-7 sm:py-7">
+      <Link href="/" className="mb-4 inline-flex items-center gap-2 rounded-full border border-[#dce7f5] bg-white px-4 py-2 text-xs font-bold text-[#315d91] shadow-sm transition hover:bg-[#f8fbff]">
         <ArrowLeft size={15}/>Retour aux professionnels
       </Link>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(340px,.92fr)] xl:gap-6">
-        <section className="rounded-[24px] border border-[#d6e2f2] bg-white p-5 shadow-[0_18px_55px_rgba(26,61,105,.13)] sm:p-7 lg:p-8">
-          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
-            <div className="relative h-24 w-24 shrink-0 sm:h-32 sm:w-32"><div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#eaf2fb] text-xl font-extrabold text-[#174572] shadow-[0_5px_18px_rgba(24,52,81,.18)]">{media.avatar_path?<img src={professionalMediaUrl(media.avatar_path)} alt={`Photo de ${professional.display_name}`} className="h-full w-full object-cover"/>:professional.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><span className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-4 border-white bg-[#18a96b] text-white"><CheckCircle2 size={18}/></span></div>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(320px,.92fr)] xl:gap-5">
+        <section className="rounded-[20px] border border-[#d6e2f2] bg-white p-4 shadow-[0_12px_36px_rgba(26,61,105,.10)] sm:p-5 lg:p-6">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="relative h-20 w-20 shrink-0 sm:h-24 sm:w-24"><div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#eaf2fb] text-xl font-extrabold text-[#174572] shadow-[0_5px_18px_rgba(24,52,81,.18)]">{media.avatar_path?<img src={professionalMediaUrl(media.avatar_path)} alt={`Photo de ${professional.display_name}`} className="h-full w-full object-cover"/>:professional.display_name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</div><span className="absolute bottom-0 right-0 flex h-7 w-7 items-center justify-center rounded-full border-[3px] border-white bg-[#18a96b] text-white"><CheckCircle2 size={15}/></span></div>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-serif text-2xl font-extrabold tracking-tight text-[#102b55] sm:text-3xl lg:text-[34px]">{professional.display_name}</h1>
+                <h1 className="font-serif text-2xl font-extrabold tracking-tight text-[#102b55] sm:text-2xl lg:text-[30px]">{professional.display_name}</h1>
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#e5f7ea] px-3 py-1.5 text-[10px] font-bold text-[#16804b]"><BadgeCheck size={13}/>Professionnel vérifié</span>
               </div>
               <p className="mt-1 text-base font-bold text-[#0963cf] sm:text-lg">{professional.category_name}</p>
@@ -541,55 +541,55 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
             </button>
           </div>
 
-          <div className="mt-6 grid gap-3 sm:grid-cols-3">
-            <Metric label="Expérience" value={`${professional.experience_years} ans`}/>
-            <Metric label="Disponibilité" value={professional.available?'Disponible':'Sur demande'}/>
-            <Metric label="Avis clients" value={professional.review_count?`${Number(professional.average_rating).toFixed(1)}/5 · ${professional.review_count} avis`:'Pas encore d’avis'}/>
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
+            <Metric compact label="Expérience" value={`${professional.experience_years} ans`}/>
+            <Metric compact label="Disponibilité" value={professional.available?'Disponible':'Sur demande'}/>
+            <Metric compact label="Avis clients" value={professional.review_count?`${Number(professional.average_rating).toFixed(1)}/5 · ${professional.review_count} avis`:'Pas encore d’avis'}/>
           </div>
 
-          <section className="mt-7">
+          <section className="mt-5">
             <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><UserRound size={20} fill="currentColor" className="text-[#0d5ebd]"/>Présentation</h2>
             <p className="mt-2 whitespace-pre-line text-sm leading-6 text-[#334c6c]">{professional.description}</p>
           </section>
-          <section className="mt-6">
+          <section className="mt-5">
             <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><BriefcaseBusiness size={20} className="text-[#0d5ebd]"/>Compétences</h2>
             <div className="mt-3 flex flex-wrap gap-2">
-              {professional.skills.map(skill=><span key={skill} className="rounded-full bg-[#e8f2ff] px-4 py-2 text-xs font-bold text-[#17458e]">{skill}</span>)}
+              {professional.skills.map(skill=><span key={skill} className="rounded-full bg-[#e8f2ff] px-3 py-1.5 text-xs font-bold text-[#17458e]">{skill}</span>)}
             </div>
           </section>
-          {media.portfolio_paths.length>0&&<section className="mt-7">
+          {media.portfolio_paths.length>0&&<section className="mt-5">
             <h2 className="flex items-center gap-2.5 font-serif text-lg font-extrabold text-[#102b55]"><BadgeCheck size={20} className="text-[#0d5ebd]"/>Réalisations</h2>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-4">
               {media.portfolio_paths.map(path=><img key={path} src={professionalMediaUrl(path)} alt={`Réalisation de ${professional.display_name}`} loading="lazy" className="aspect-square w-full rounded-xl border border-[#e1e9f4] object-cover"/>)}
             </div>
           </section>}
-          {professional.public_contact_phone&&<a href={`tel:${professional.public_contact_phone}`} className="mt-6 inline-flex items-center gap-2 rounded-full bg-[#e2f6e8] px-5 py-3 text-sm font-extrabold text-[#11744e] transition hover:bg-[#d3f0dc]"><Phone size={17}/>Appeler {professional.public_contact_phone}</a>}
-          <form onSubmit={sendReport} className="mt-8 border-t border-[#edf0f5] pt-5">
+          {professional.public_contact_phone&&<a href={`tel:${professional.public_contact_phone}`} className="mt-5 inline-flex items-center gap-2 rounded-full bg-[#e2f6e8] px-4 py-2.5 text-sm font-extrabold text-[#11744e] transition hover:bg-[#d3f0dc]"><Phone size={16}/>Appeler {professional.public_contact_phone}</a>}
+          <form onSubmit={sendReport} className="mt-6 border-t border-[#edf0f5] pt-4">
             <label className="block text-xs font-bold text-[#667887]">Signaler ce profil<textarea value={reportReason} onChange={event=>setReportReason(event.target.value)} maxLength={120} rows={2} placeholder="Décrivez le problème" className="mt-2 w-full rounded-lg border border-[#dfe5e8] px-3 py-2 text-sm font-normal"/></label>
             <button className="mt-2 text-xs font-bold text-[#9f5145]">Envoyer un signalement</button>
             {reportMessage&&<p role="status" className="mt-2 text-xs text-[#526575]">{reportMessage}</p>}
           </form>
         </section>
 
-        <aside className="h-fit rounded-[24px] border border-[#d6e2f2] bg-white p-5 shadow-[0_18px_55px_rgba(26,61,105,.13)] sm:p-7 lg:sticky lg:top-24">
-          <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[.12em] text-[#c27808]"><Mail size={18} fill="currentColor"/>Prendre contact</div>
-          <h2 className="mt-1 font-serif text-2xl font-extrabold text-[#102b55]">Décrire votre besoin</h2>
-          {userRole!=='client'&&<p className="mt-2 text-sm leading-6 text-[#435a78]">La consultation est publique. Pour envoyer une demande, connectez-vous avec un compte client.</p>}
-          <form onSubmit={sendRequest} className="mt-5 space-y-4">
+        <aside className="h-fit rounded-[20px] border border-[#d6e2f2] bg-white p-4 shadow-[0_12px_36px_rgba(26,61,105,.10)] sm:p-5 lg:sticky lg:top-24">
+          <div className="text-[10px] font-extrabold uppercase tracking-[.12em] text-[#c27808]">Prendre contact</div>
+          <h2 className="mt-1 font-serif text-xl font-extrabold text-[#102b55]">Décrire votre besoin</h2>
+          {userRole!=='client'&&<p className="mt-2 text-xs leading-5 text-[#435a78]">La consultation est publique. Pour envoyer une demande, connectez-vous avec un compte client.</p>}
+          <form onSubmit={sendRequest} className="mt-4 space-y-3">
             <label className="block text-sm font-bold text-[#183451]">Votre quartier
-              <select value={neighborhood} onChange={event=>setNeighborhood(event.target.value)} className="mt-2 w-full rounded-xl border border-[#d8e2f0] bg-white px-3.5 py-3 text-sm font-medium text-[#183451] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15">
+              <select value={neighborhood} onChange={event=>setNeighborhood(event.target.value)} className="mt-1.5 w-full rounded-xl border border-[#d8e2f0] bg-white px-3 py-2.5 text-sm font-medium text-[#183451] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15">
                 {neighborhoods.map(place=><option key={place}>{place}</option>)}
               </select>
             </label>
             <label className="block text-sm font-bold text-[#183451]">Votre besoin
-              <textarea value={requestDescription} onChange={event=>setRequestDescription(event.target.value)} minLength={10} maxLength={3000} rows={5} required placeholder="Décrivez le travail souhaité…" className="mt-2 w-full rounded-xl border border-[#d8e2f0] px-3.5 py-3 text-sm font-normal text-[#183451] placeholder:text-[#899bb5] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15"/>
+              <textarea value={requestDescription} onChange={event=>setRequestDescription(event.target.value)} minLength={10} maxLength={3000} rows={4} required placeholder="Décrivez le travail souhaité…" className="mt-1.5 w-full rounded-xl border border-[#d8e2f0] px-3 py-2.5 text-sm font-normal text-[#183451] placeholder:text-[#899bb5] focus:border-[#0d5ebd] focus:outline-none focus:ring-2 focus:ring-[#0d5ebd]/15"/>
             </label>
             {message&&<p role="status" className="text-xs text-[#526575]">{message}</p>}
             {newRequestId&&<Link href={`/messages?request=${encodeURIComponent(newRequestId)}`} className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#0d65e5] bg-white px-3 py-3 text-xs font-extrabold text-[#124994] hover:bg-[#f4f8ff]"><MessageSquare size={16}/>Ouvrir la conversation</Link>}
-            <button disabled={sending} className="w-full rounded-xl bg-[#0963d8] py-3.5 text-sm font-extrabold text-white shadow-[0_5px_14px_rgba(9,99,216,.18)] transition hover:bg-[#0756bc] disabled:opacity-60">{sending?'Envoi…':'Envoyer la demande'}</button>
+            <button disabled={sending} className="w-full rounded-xl bg-[#0963d8] py-3 text-sm font-extrabold text-white shadow-[0_5px_14px_rgba(9,99,216,.18)] transition hover:bg-[#0756bc] disabled:opacity-60">{sending?'Envoi…':'Envoyer la demande'}</button>
             {!userId&&<>
               <div className="flex items-center gap-3 py-1 text-xs font-bold text-[#6b7d97] before:h-px before:flex-1 before:bg-[#e2e8f1] after:h-px after:flex-1 after:bg-[#e2e8f1]">ou</div>
-              <button type="button" onClick={()=>signInFor(`/professionnels/${professional.profile_id}`)} className="w-full rounded-xl border border-[#80b4f7] bg-white py-3 text-xs font-bold text-[#124b9b] transition hover:bg-[#f5f9ff]">Se connecter ou créer un compte client</button>
+              <button type="button" onClick={()=>signInFor(`/professionnels/${professional.profile_id}`)} className="w-full rounded-xl border border-[#80b4f7] bg-white py-2.5 text-xs font-bold text-[#124b9b] transition hover:bg-[#f5f9ff]">Se connecter ou créer un compte client</button>
             </>}
           </form>
         </aside>
@@ -598,7 +598,7 @@ function LiveProfessionalPage({ params }: { params: { id: string } }) {
   </div>;
 }
 
-function Metric({label,value}:{label:string;value:string}) { const Icon=label==='Expérience'?CalendarDays:label==='Disponibilité'?UserRound:Star;return <div className="rounded-2xl bg-[#f0f5ff] p-4"><div className="flex items-center gap-2 text-[#0d5ebd]"><Icon size={18} className={label==='Avis clients'?'fill-[#f3aa0b] text-[#f3aa0b]':''}/><div className="text-[9px] font-extrabold uppercase tracking-wider text-[#667d9e]">{label}</div></div><div className="mt-2 text-sm font-extrabold text-[#183451]">{value}</div></div>; }
+function Metric({label,value,compact=false}:{label:string;value:string;compact?:boolean}) { const Icon=label==='Expérience'?CalendarDays:label==='Disponibilité'?UserRound:Star;return <div className={`rounded-2xl bg-[#f0f5ff] ${compact?'p-3':'p-4'}`}><div className="flex items-center gap-2 text-[#0d5ebd]"><Icon size={18} className={label==='Avis clients'?'fill-[#f3aa0b] text-[#f3aa0b]':''}/><div className="text-[9px] font-extrabold uppercase tracking-wider text-[#667d9e]">{label}</div></div><div className={`${compact?'mt-1':'mt-2'} text-sm font-extrabold text-[#183451]`}>{value}</div></div>; }
 
 function AdminAccessUnavailable() {
   const [status, setStatus] = useState<'checking' | 'signed-out' | 'authorized' | 'unconfigured'>('checking');
